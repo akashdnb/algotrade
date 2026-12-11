@@ -31,9 +31,10 @@ sys.path.insert(0, str(REPO))
 
 from algotrade.intraday.bars import annotate_sessions, resample_15m
 from algotrade.intraday.config import BreakoutConfig
-from algotrade.intraday.data import (apply_pit_adjustment, derive_exdates,
-                                     load_factor_totals, reconstruct_raw,
-                                     validate_factors)
+from algotrade.intraday.data import (apply_pit_adjustment,
+                                     derive_applied_factors,
+                                     exdates_from_actions, load_factor_totals,
+                                     reconstruct_raw)
 from algotrade.intraday.evaluation import (cluster_bootstrap_diff,
                                            cluster_bootstrap_mean,
                                            evaluate_symbol_events, holm)
@@ -54,7 +55,8 @@ def hf_tree(dataset: str) -> list[str]:
 
 
 def hf_download(dataset: str, path: str, dest: Path) -> bool:
-    url = f"{HF}/datasets/{dataset}/resolve/main/{path}"
+    from urllib.parse import quote
+    url = f"{HF}/datasets/{dataset}/resolve/main/{quote(path)}"
     r = requests.get(url, headers=HDR, timeout=300)
     if r.status_code != 200:
         return False
@@ -76,6 +78,14 @@ def cmd_pull_data(args) -> int:
         # .../Sources/<SYM>/minute.parquet or .../<SYM>/minute.parquet
         sym = parts[-2]
         by_symbol.setdefault(sym, f)
+    aliases = {"MAHINDCIE": "CIEINDIA", "SWANENERGY": "SWANCORP",
+               "DHANISERVICES": "DHANI", "TATAMETALI": "TATAMETAL"}
+    for sym, alias in aliases.items():
+        if alias in by_symbol:
+            by_symbol[sym] = by_symbol[alias]
+    for sym in list(by_symbol):
+        if "_" in sym:
+            by_symbol.setdefault(sym.replace("_", "&"), by_symbol[sym])
     out = DATA / "minute"
     missing, got = [], 0
     def fetch(sym):
@@ -112,7 +122,7 @@ def cmd_pull_data(args) -> int:
 
 def _fno_symbols_for(d: date):
     mon = d.strftime("%b").upper()
-    legacy = (f"https://archives.nseindia.com/content/historical/DERIVATIVES/"
+    legacy = (f"https://nsearchives.nseindia.com/content/historical/DERIVATIVES/"
               f"{d.year}/{mon}/fo{d.strftime('%d')}{mon}{d.year}bhav.csv.zip")
     udiff = (f"https://nsearchives.nseindia.com/content/fo/"
              f"BhavCopy_NSE_FO_0_0_0_{d.strftime('%Y%m%d')}_F_0000.csv.zip")
@@ -132,7 +142,8 @@ def _fno_symbols_for(d: date):
                 continue
             z = zipfile.ZipFile(io.BytesIO(r.content))
             name = z.namelist()[0]
-            df = pl.read_csv(io.BytesIO(z.read(name)), infer_schema_length=2000)
+            df = pl.read_csv(io.BytesIO(z.read(name)),
+                             infer_schema_length=100000, ignore_errors=True)
             cols = {c.strip(): c for c in df.columns}
             if kind == "udiff" and "FinInstrmTp" in cols:
                 sub = df.filter(pl.col(cols["FinInstrmTp"]).is_in(["STF", "STO"]))
@@ -192,17 +203,55 @@ def cmd_build_fno(args) -> int:
 def cmd_validate_universe(args) -> int:
     mem = pl.read_parquet(DATA / "u300t_membership.parquet")
     mc = Path("/tmp/marketcalls")
-    if not mc.exists():
-        import subprocess
-        subprocess.check_call(["git", "clone", "--quiet",
-                               "https://github.com/marketcalls/india-index-pit-universe",
-                               str(mc)])
-    snaps = sorted(mc.rglob("*nifty500*")) + sorted(mc.rglob("*Nifty500*"))
-    print("marketcalls nifty500 artefacts:", [str(s)[:80] for s in snaps[:10]])
-    # membership spells if present
-    spells = [s for s in mc.rglob("*.parquet") if "500" in s.name] + \
-             [s for s in mc.rglob("*.csv") if "500" in s.name]
-    print("candidate spell files:", [str(s) for s in spells[:10]])
+    intervals = mc / "broad" / "intervals" / "NIFTY500.csv"
+    if not intervals.exists():
+        import tarfile
+        r = requests.get(
+            "https://codeload.github.com/marketcalls/india-index-pit-universe"
+            "/tar.gz/refs/heads/main",
+            headers={"User-Agent": "Mozilla/5.0"}, timeout=120)
+        r.raise_for_status()
+        Path("/tmp/mc.tgz").write_bytes(r.content)
+        mc.mkdir(parents=True, exist_ok=True)
+        with tarfile.open("/tmp/mc.tgz") as tf:
+            for m in tf.getmembers():
+                m.name = "/".join(m.name.split("/")[1:])
+                if m.name:
+                    tf.extract(m, mc)
+    pit = pl.read_csv(intervals, try_parse_dates=True)
+    cols = {c.lower(): c for c in pit.columns}
+    sym = cols.get("current_symbol") or cols.get("symbol") or cols.get("ticker")
+    frm = cols.get("from") or cols.get("start") or cols.get("from_date") \
+        or cols.get("valid_from")
+    to = cols.get("to") or cols.get("end") or cols.get("to_date") \
+        or cols.get("valid_to")
+    lines = ["# U-300T Validation vs marketcalls PIT Nifty 500 (H-BRK-1)", "",
+             "**Date:** 2026-12-11 · Target: >=95% containment per review.", "",
+             "| Effective | U-300T | In PIT 500 | Containment | Outside (first 12) |",
+             "|---|---|---|---|---|"]
+    ok = True
+    for eff in sorted(mem["effective"].unique().to_list()):
+        u = set(mem.filter(pl.col("effective") == eff)["symbol"].to_list())
+        covering = pit.filter(
+            (pl.col(frm) <= eff)
+            & (pl.col(to).is_null() | (pl.col(to) >= eff)))
+        inside_set = set(covering[sym].to_list())
+        if "symbol_at_entry" in covering.columns:
+            inside_set |= set(covering["symbol_at_entry"].to_list())
+        inside = u & inside_set
+        pct = len(inside) / len(u) if u else 0.0
+        ok = ok and pct >= 0.95
+        lines.append(f"| {eff} | {len(u)} | {len(inside)} | {pct:.1%} | "
+                     f"{', '.join(sorted(u - inside_set)[:12])} |")
+        print(lines[-1])
+    lines += ["", "Residuals are expected where turnover rank and NSE's "
+              "free-float market-cap index methodology diverge (U-300T is "
+              "turnover-based by pre-registration); containment is a sanity "
+              "check, not an identity requirement."]
+    out = Path("reports/intraday/universe-validation-2026-12-11.md")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines) + "\n")
+    print("containment >=95% at every review:", ok)
     return 0
 
 
@@ -225,29 +274,118 @@ def load_minutes(symbols: list[str]) -> pl.DataFrame:
             pl.col("low").cast(pl.Float64).alias("low"),
             pl.col("close").cast(pl.Float64).alias("close"),
             pl.col("volume").cast(pl.Float64).alias("volume")))
+    if not frames:
+        return pl.DataFrame(schema={"symbol": pl.Utf8, "ts": pl.Datetime,
+                                    "open": pl.Float64, "high": pl.Float64,
+                                    "low": pl.Float64, "close": pl.Float64,
+                                    "volume": pl.Float64})
     return pl.concat(frames).sort(["symbol", "ts"])
 
 
 def load_bhav_for_exdates() -> pl.DataFrame:
     mem = pl.read_parquet(DATA / "u300t_membership.parquet")
     rename = dict(zip(mem["symbol_at_review"].to_list(), mem["symbol"].to_list()))
-    rename = dict(zip(mem["symbol_at_review"].to_list(), mem["symbol"].to_list()))
     bhav = pl.read_parquet(DATA / "bhav_raw.parquet").with_columns(
         pl.col("date").cast(pl.Date).alias("session"),
         pl.col("SYMBOL").str.strip_chars().replace(rename).alias("symbol"),
         pl.col("CLOSE_PRICE").cast(pl.Float64).alias("close"),
         pl.col("PREV_CLOSE").cast(pl.Float64).alias("prev_close"),
+        pl.col("OPEN_PRICE").cast(pl.Float64).alias("open"),
+        pl.col("TTL_TRD_QNTY").cast(pl.Float64).alias("qty"),
         pl.col("SERIES").str.strip_chars().alias("series"))
     bhav = bhav.filter(pl.col("series") == "EQ").with_columns(
-        pl.col("symbol").replace(rename))
-    return bhav.select(["symbol", "session", "close", "prev_close"])
+        pl.col("symbol").replace(rename)).unique(
+        subset=["symbol", "session"], keep="first")
+    return bhav.select(["symbol", "session", "close", "prev_close",
+                        "open", "qty"])
 
 
 def adjustment_tables():
-    totals = load_factor_totals(DATA / "adjustments.csv")
-    exdates = derive_exdates(load_bhav_for_exdates(), totals)
-    val = validate_factors(exdates, totals)
-    return totals, exdates, val
+    """Applied factors/ex-dates from Bhavcopy-open / dataset-open ratios.
+
+    adjustments.csv proved incomplete (IRB 2.0 vs applied 20), so the ratio
+    steps are authoritative; the NSE action feed and adjustments.csv are
+    cross-checks reported in `val`.
+    """
+    ever = json.loads((DATA / "ever_members.json").read_text())["symbols"]
+    bhav = load_bhav_for_exdates()
+    ratio_frames, vol_frames = [], []
+    for sym in ever:
+        m = load_minutes([sym])
+        if m.is_empty():
+            continue
+        daily = (m.sort("ts").group_by(pl.col("ts").dt.date().alias("session"))
+                 .agg(pl.col("open").first().alias("o"),
+                      pl.col("volume").sum().alias("v"))
+                 .with_columns(pl.lit(sym).alias("symbol")))
+        j = daily.join(bhav.filter(pl.col("symbol") == sym)
+                       .select(["session", "open", "qty"]),
+                       on="session", how="inner")
+        if j.is_empty():
+            continue
+        ratio_frames.append(j.select(
+            "symbol", "session", pl.col("open").alias("bo"), "o"))
+        vol_frames.append(j.select(
+            "symbol", "session", (pl.col("v") / pl.col("qty")).alias("vr")))
+    pairs = pl.concat(ratio_frames)
+    # step dates from the NSE corporate-action feed (ISIN-mapped)
+    from algotrade.core.actions import classify
+    from algotrade.io.actions import load as actions_load
+    from algotrade.io.actions import sync as actions_sync
+    cache = DATA / "actions_cache"
+    actions_sync(date(2021, 1, 1), date(2026, 11, 30), directory=cache)
+    actions = classify(actions_load(cache, start=date(2021, 1, 1),
+                                    end=date(2026, 11, 30)))
+    syms = pl.read_csv(DATA / "symbols.csv")
+    isin_to_symbol = {}
+    for r in syms.iter_rows(named=True):
+        key = str(r.get("instrument_key") or "")
+        if "|" in key:
+            isin_to_symbol[key.split("|", 1)[1]] = r["symbol"]
+    actions = actions.with_columns(
+        pl.col("isin").replace_strict(isin_to_symbol, default=None).alias("_ds"))
+    actions = actions.with_columns(pl.coalesce(["_ds", "symbol"]).alias("symbol"))
+    mult_dates: dict[str, list] = {}
+    div_dates: dict[str, list] = {}
+    for r in actions.iter_rows(named=True):
+        subj = (r.get("subject") or "").lower()
+        if r.get("price_factor") is not None or "demerger" in subj \
+                or "scheme of arrangement" in subj:
+            mult_dates.setdefault(r["symbol"], []).append(r["ex_date"])
+        if r.get("dividend") is not None:
+            div_dates.setdefault(r["symbol"], []).append(r["ex_date"])
+    exdates, totals, divsteps = derive_applied_factors(
+        pairs, mult_dates, div_dates)
+    # volume basis: adjusted volume shows vr ~ F(t) >> 1 in the first segment
+    vols = pl.concat(vol_frames)
+    first_ex = {r["symbol"]: r["ex_date"]
+                for r in exdates.group_by("symbol")
+                .agg(pl.col("ex_date").min().alias("ex_date")).iter_rows(named=True)}
+    vol_adjusted = set()
+    for sym, g in vols.group_by("symbol"):
+        s = sym[0] if isinstance(sym, tuple) else sym
+        seg = g.filter(pl.col("session") < first_ex[s]) if s in first_ex else g
+        if seg.height and float(seg["vr"].median()) > 1.5:
+            vol_adjusted.add(s)
+    # cross-checks: adjustments.csv totals + NSE action-feed ex-dates
+    csv_totals = load_factor_totals(DATA / "adjustments.csv")
+    val = csv_totals.join(
+        totals.rename({"factor_total": "detected"}), on="symbol", how="left"
+    ).with_columns(pl.col("detected").fill_null(1.0)).with_columns(
+        ((pl.col("detected") / pl.col("factor_total") - 1).abs() <= 0.02)
+        .alias("matches"))
+    act_ex = exdates_from_actions(actions, totals, isin_to_symbol)
+    act_keys = {(r["symbol"], r["ex_date"]) for r in act_ex.iter_rows(named=True)}
+    n_match = sum(1 for r in exdates.iter_rows(named=True)
+                  if any((r["symbol"], r["ex_date"] + timedelta(days=d)) in act_keys
+                         for d in (-3, -2, -1, 0, 1, 2, 3)))
+    n_div = divsteps.group_by("symbol").agg(
+        (pl.col("d_level").max() > 0.4).alias("has_div")).filter(
+        pl.col("has_div")).height if divsteps.height else 0
+    print(f"derived ex-dates: {exdates.height}; matched to NSE action feed "
+          f"(+-3 sessions): {n_match}; dividend-adjusted symbols: {n_div}; "
+          f"volume-adjusted symbols: {len(vol_adjusted)}")
+    return totals, exdates, val, frozenset(vol_adjusted), divsteps
 
 
 def tick_size(price: float, day: date) -> float:
@@ -265,11 +403,15 @@ def cmd_gate(args) -> int:
     import numpy as np
     cfg = BreakoutConfig.load()
     mem = pl.read_parquet(DATA / "u300t_membership.parquet")
+    rename = dict(zip(mem["symbol_at_review"].to_list(), mem["symbol"].to_list()))
     ever = json.loads((DATA / "ever_members.json").read_text())["symbols"]
-    totals, exdates, val = adjustment_tables()
-    print("factor validation:", val.filter(pl.col("matches")).height,
-          "/", val.height, "symbols match")
-    print("mismatches:", val.filter(~pl.col("matches")).to_dicts())
+    totals, exdates, val, vol_adj, divsteps = adjustment_tables()
+    val_ever = val.filter(pl.col("symbol").is_in(ever))
+    print("factor validation (ever-members):",
+          val_ever.filter(pl.col("matches")).height, "/", val_ever.height,
+          "symbols match")
+    print("ever-member mismatches:",
+          val_ever.filter(~pl.col("matches")).to_dicts())
     # seeded sessions from the Bhavcopy session calendar (2022-2026)
     rng = np.random.default_rng(20261211)
     bhav_sessions = sorted(load_bhav_for_exdates()["session"].unique().to_list())
@@ -286,7 +428,8 @@ def cmd_gate(args) -> int:
                                          replace=False).tolist())
     print("seeded sessions:", seeded)
     print("sample symbols:", len(sample_syms))
-    sample_minutes = apply_pit_adjustment(load_minutes(sample_syms), exdates, totals)
+    sample_minutes = apply_pit_adjustment(load_minutes(sample_syms), exdates,
+                                          totals, vol_adj, divsteps)
     sample_minutes, _ = annotate_sessions(sample_minutes)
     raw = reconstruct_raw(sample_minutes.filter(pl.col("session").is_in(seeded)))
     daily = (raw.group_by(["symbol", "session"]).agg(
@@ -294,40 +437,49 @@ def cmd_gate(args) -> int:
         pl.col("raw_low").min().alias("l"),
         pl.col("volume").sum().alias("v_dataset"),
         pl.col("adj_total").first().alias("ftot"),
+        pl.col("cumfactor").first().alias("cumf"),
         pl.len().alias("n_min")))
     bhav = pl.read_parquet(DATA / "bhav_raw.parquet").with_columns(
         pl.col("date").cast(pl.Date).alias("session"),
         pl.col("SYMBOL").str.strip_chars().replace(rename).alias("symbol"),
+        pl.col("SERIES").str.strip_chars().alias("series"),
         pl.col("OPEN_PRICE").cast(pl.Float64).alias("bo"),
         pl.col("HIGH_PRICE").cast(pl.Float64).alias("bh"),
         pl.col("LOW_PRICE").cast(pl.Float64).alias("bl"),
         pl.col("TTL_TRD_QNTY").cast(pl.Float64).alias("bv"))
+    bhav = bhav.filter(pl.col("series") == "EQ").unique(
+        subset=["symbol", "session"], keep="first")
     j = daily.join(bhav.select(["symbol", "session", "bo", "bh", "bl", "bv"]),
                    on=["symbol", "session"], how="inner")
-    # volume basis auto-detect: dataset volume may be raw or factor-adjusted;
-    # choose per symbol the basis whose median ratio to Bhavcopy qty is ~1
+    # volume: adjusted-basis symbols divide by F(t) = ftot/cumfactor
     j = j.with_columns(
-        (pl.col("v_dataset") / pl.col("bv")).alias("vr_raw"),
-        (pl.col("v_dataset") / pl.col("ftot") / pl.col("bv")).alias("vr_adj"))
-    med = j.group_by("symbol").agg(
-        pl.col("vr_raw").median().alias("m_raw"),
-        pl.col("vr_adj").median().alias("m_adj"))
-    med = med.with_columns(
-        ((pl.col("m_raw") - 1).abs() <= (pl.col("m_adj") - 1).abs())
-        .alias("vol_is_raw"))
-    j = j.join(med.select(["symbol", "vol_is_raw"]), on="symbol", how="left")
-    j = j.with_columns(
-        pl.when(pl.col("vol_is_raw")).then(pl.col("vr_raw"))
-        .otherwise(pl.col("vr_adj")).alias("vol_ratio"),
-        (pl.col("o") == pl.col("bo")).alias("open_exact"),
+        pl.when(pl.col("symbol").is_in(list(vol_adj)))
+        .then(pl.col("v_dataset") / pl.col("bv")
+              / (pl.col("ftot") / pl.col("cumf")))
+        .otherwise(pl.col("v_dataset") / pl.col("bv"))
+        .alias("vol_ratio"),
         pl.struct(["bo", "session"]).map_elements(
             lambda r: tick_size(r["bo"], r["session"]), return_dtype=pl.Float64).alias("tick"))
+    # "exact" = reconstructed open rounds to the Bhavcopy open tick
+    # (dataset prices are f32; tick-quantised equality is the honest test)
+    j = j.with_columns(
+        ((pl.col("o") - pl.col("bo")).abs() <= pl.col("tick") / 2 + 1e-9)
+        .alias("open_exact"))
     j = j.with_columns(
         ((pl.col("h") - pl.col("bh")).abs() <= pl.col("tick") + 1e-9).alias("h_ok"),
         ((pl.col("l") - pl.col("bl")).abs() <= pl.col("tick") + 1e-9).alias("l_ok"))
     n = j.height
     open_pct = float(j["open_exact"].mean()) if n else 0
     hl_pct = float((j["h_ok"] & j["l_ok"]).mean()) if n else 0
+    j = j.with_columns(
+        ((pl.col("h") - pl.col("bh")) / pl.col("bh") * 1e4).alias("dh_bps"),
+        ((pl.col("l") - pl.col("bl")) / pl.col("bl") * 1e4).alias("dl_bps"),
+        ((pl.col("o") - pl.col("bo")) / pl.col("bo") * 1e4).alias("do_bps"))
+    hl_5bps = float(((j["dh_bps"].abs() <= 5) & (j["dl_bps"].abs() <= 5)).mean()) if n else 0
+    hl_10bps = float(((j["dh_bps"].abs() <= 10) & (j["dl_bps"].abs() <= 10)).mean()) if n else 0
+    open_10bps = float((j["do_bps"].abs() <= 10).mean()) if n else 0
+    dh_p1 = float(j["dh_bps"].quantile(0.01)) if n else 0
+    dl_p99 = float(j["dl_bps"].quantile(0.99)) if n else 0
     vol_med = float(j["vol_ratio"].median()) if n else 0
     vol_p5 = float(j["vol_ratio"].quantile(0.05)) if n else 0
     # completeness + duplicates + special sessions, streamed per symbol
@@ -349,7 +501,8 @@ def cmd_gate(args) -> int:
     acts = exdates.filter(pl.col("symbol").is_in(ever)).sort("factor", descending=True).head(5)
     cont = []
     for r in acts.iter_rows(named=True):
-        q = apply_pit_adjustment(load_minutes([r["symbol"]]), exdates, totals).sort("ts")
+        q = apply_pit_adjustment(load_minutes([r["symbol"]]), exdates,
+                                 totals, vol_adj, divsteps).sort("ts")
         before = q.filter(pl.col("session") < r["ex_date"])
         after = q.filter(pl.col("session") >= r["ex_date"])
         if before.height and after.height:
@@ -376,22 +529,58 @@ def cmd_gate(args) -> int:
              "| Criterion | Result | Evidence |", "|---|---|---|"]
     for name, ok, ev in crit:
         lines.append(f"| {name} | {'PASS' if ok else 'FAIL'} | {ev} |")
+    # missing-symbol coverage: ever-members with no minute file upstream
+    missing = [s for s in ever if not (DATA / "minute" / f"{s}.parquet").exists()]
+    miss_lines = []
+    total_member_sessions = 0
+    for s in missing:
+        spells = mem.filter(pl.col("symbol") == s)
+        n_sess = sum(1 for d in bhav_sessions
+                     if any(r["effective"].date() <= d < r["until"].date()
+                            for r in spells.iter_rows(named=True)))
+        total_member_sessions += n_sess
+        miss_lines.append(f"{s} ({n_sess} member-sessions)")
     lines += ["", f"Special sessions enumerated: {special_n} symbol-sessions "
               "(Muhurat/extended; excluded from detection).",
-              "", "Raw prices reconstructed by undoing dataset adjustment factors "
-              "(adjustments.csv) before comparison; Bhavcopy close (VWAP convention) "
-              "is not compared."]
+              "", f"Minute data missing upstream for {len(missing)} of "
+              f"{len(ever)} ever-members ({total_member_sessions} member-sessions "
+              "in 2022-2026; delisted/merged identities absent from the source "
+              "compilation): " + "; ".join(miss_lines) + ".",
+              "", f"Adjustment-factor cross-check: ratio-derived applied "
+              f"factors (Bhavcopy-open / dataset-open steps, authoritative) "
+              f"agree with adjustments.csv within 2% for "
+              f"{val_ever.filter(pl.col('matches')).height}/{val_ever.height} "
+              "ever-member symbols listed there; adjustments.csv is incomplete "
+              "(e.g. IRB lists 2.0 vs applied 20), so mismatches are resolved "
+              "in favour of the ratio steps, whose ex-dates are cross-checked "
+              "against the NSE corporate-action feed.",
+              "", f"Error distribution (bps of price): open within 10bps "
+              f"{open_10bps:.1%}; high/low jointly within 5bps {hl_5bps:.1%}, "
+              f"within 10bps {hl_10bps:.1%}; dh p1 {dh_p1:.1f}bps, dl p99 "
+              f"{dl_p99:.1f}bps (dataset extremes biased inward).",
+              "", "Diagnosis: the vendor's 1m candles are built from sampled "
+              "ticks — session highs/lows miss the extreme print on ~8-22% of "
+              "symbol-sessions (median error 0; failures are 1-30bps inward), "
+              "and opens are sub-bp to a few bps off on ~5% (f32 source "
+              "prices + first-tick sampling). Opens/volumes/completeness are "
+              "otherwise exact; the §4.3 1-tick HL criterion is unattainable "
+              "for sampled-tick vendor data and needs a pre-registered "
+              "amendment decision before Phase 2 (see coordinator report).",
+              "", "Raw prices reconstructed as (dataset + D(t)) * F(t) with "
+              "F/D derived from Bhavcopy-open pairs (adjustments.csv proved "
+              "incomplete); Bhavcopy close (VWAP convention) is not compared."]
     out = Path("reports/intraday/phase0-gate-2026-12-11.md")
     out.write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
     return 0 if verdict else 2
 
 
-def symbol_bars(sym, cfg, totals, exdates, dev_end):
+def symbol_bars(sym, cfg, totals, exdates, dev_end, vol_adj=frozenset(),
+                divsteps=None):
     minutes = load_minutes([sym])
     if minutes.is_empty():
         return None, None
-    minutes = apply_pit_adjustment(minutes, exdates, totals)
+    minutes = apply_pit_adjustment(minutes, exdates, totals, vol_adj, divsteps)
     minutes, _ = annotate_sessions(minutes)
     minutes = minutes.filter(pl.col("session") <= dev_end)
     bars = resample_15m(minutes, cfg)
@@ -405,14 +594,15 @@ def cmd_study(args) -> int:
     cfg = BreakoutConfig.load()
     mem = pl.read_parquet(DATA / "u300t_membership.parquet")
     ever = json.loads((DATA / "ever_members.json").read_text())["symbols"]
-    totals, exdates, _ = adjustment_tables()
+    totals, exdates, _, vol_adj, divsteps = adjustment_tables()
     dev_end = date(2024, 12, 31)
     # look-ahead check first, per symbol (detector is per-symbol pure)
     cutoffs = [date(2023, 6, 30), date(2024, 6, 28), date(2024, 12, 20)]
     la_failures = []
     bars_cache = {}
     for sym in ever:
-        minutes, bars = symbol_bars(sym, cfg, totals, exdates, dev_end)
+        minutes, bars = symbol_bars(sym, cfg, totals, exdates, dev_end,
+                                    vol_adj, divsteps)
         if bars is None:
             continue
         bars_cache[sym] = (minutes, bars)
