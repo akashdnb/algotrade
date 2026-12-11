@@ -1,8 +1,11 @@
 # Options Divergence at Demand Zones — Research Design (H-OPT-1)
 
-**Status:** Approved for Phases 0–2 (user, 2026-12-11). Public-first data
-amendment applied 2026-12-11 (§8, §12). Research only. No strategy, no
-capital, no production code, no orders.
+**Status:** **Closed — hypothesis dead (2026-12-11).** Phases 0–2 ran as
+approved; H2 failed its pre-registered development gate (coef −0.06 bps,
+t = −0.02, 1,782 signal episodes), so per §3/§9 the research stops here:
+no Phase 3, no holdout look (holdout unspent). Memo:
+`docs/research/2026-12-11-h-opt-1-phase2-memo.md`. The §2 scope exception
+lapses with the hypothesis.
 **Context:** PROJECT.md §2 (arena decision), §3 (cost wall), §8 (validation
 protocol), §11m (holdout status). Motivating event verified 2026-12-11
 (§2 below).
@@ -418,7 +421,7 @@ allow-list stays empty), or any production path.
 |---|---|---|
 | 0. Data | Pull public NIFTY set (§8), curate + manifest, reconcile 20 sampled sessions vs Bhavcopy, add F&O cost card | **Done 2026-12-11: gate passed with era conditions (§8)** |
 | 1. Features | Zone builder (point-in-time), Black-76 Greeks/IV, residual series; unit tests incl. §2.2 reproduction | **Done 2026-12-11: 23/23 tests; swing construct fails §4 check, base variant added — primary-construct decision pending (§4)** |
-| 2. Event study | H1/H2/H3 on development set vs matched controls | §7.2 gates fail → **hypothesis dead**, memo written, no Phase 3 |
+| 2. Event study | H1/H2/H3 on development set vs matched controls | **Done 2026-12-11: H2 coef −0.06 bps, t=−0.02 → hypothesis dead; memo written; holdout unspent** |
 | 3. Tradability | §6 rule on development set, walk-forward; fix research-capital allocation | Gross expectancy doesn't clear costs widely (§3) → dead |
 | 4. Holdout | One look, §7.3 gates | Fail → H4 dead permanently (§8.3) |
 | 5. Decision memo | Results with trial count N, regime splits, failure modes; recommendation | Goes to arena decision — deployment, if ever, is a new spec |

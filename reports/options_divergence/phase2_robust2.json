@@ -1,0 +1,88 @@
+{
+  "H2_dip_conditioned": {
+    "n": 480,
+    "n_signal": 243,
+    "coef_bps": 1.7249878205897784,
+    "se": 1.9553908355675649,
+    "t": 0.8821703514270023,
+    "signal_mean_bps": -2.303430061627501,
+    "nonsignal_mean_bps": -3.8088816488433523,
+    "per_year_signal_mean": {
+      "2021": -0.6502857822731414,
+      "2022": -1.8411346923096459,
+      "2023": -5.002821755753846
+    },
+    "top5_removed_mean_bps": -3.9844029734708477,
+    "gates": {
+      "t_ge_2p5": false,
+      "coef_positive": true,
+      "years_positive_ge2": false,
+      "top5_removed_positive": false,
+      "n_signal_ge100": true
+    }
+  },
+  "H2_continuous_dip": {
+    "coef_bps_per_0p1": 0.2665783202595753,
+    "se": 0.7020108839187472,
+    "t": 0.379735309474817,
+    "n": 246
+  },
+  "H2_dte_ge2": {
+    "n": 1560,
+    "n_signal": 1368,
+    "coef_bps": 1.043850686739442,
+    "se": 3.340854137165513,
+    "t": 0.3124502429265224,
+    "signal_mean_bps": 0.20874150291009486,
+    "nonsignal_mean_bps": -3.661398329596743,
+    "per_year_signal_mean": {
+      "2021": -1.9393542271791304,
+      "2022": 1.361645732861608,
+      "2023": 0.46362332017086
+    },
+    "top5_removed_mean_bps": -0.23064858962079557,
+    "gates": {
+      "t_ge_2p5": false,
+      "coef_positive": true,
+      "years_positive_ge2": true,
+      "top5_removed_positive": false,
+      "n_signal_ge100": true
+    }
+  },
+  "H3_signal_window_5min": {
+    "n": 114,
+    "n_signal": 69,
+    "coef_bps": -10.926234009632102,
+    "se": 6.657580879534839,
+    "t": -1.6411718020908987,
+    "signal_mean_bps": -4.192859036350616,
+    "nonsignal_mean_bps": 2.4795347367644207,
+    "per_year_signal_mean": {
+      "2021": 3.0113740501652955,
+      "2022": -4.544165618032064,
+      "2023": -19.497891441284
+    },
+    "top5_removed_mean_bps": -8.333258052791377,
+    "gates": {
+      "t_ge_2p5": false,
+      "coef_positive": false,
+      "years_positive_ge2": false,
+      "top5_removed_positive": false,
+      "n_signal_ge100": false
+    }
+  },
+  "H3_mfe_mae_signal": {
+    "n": 52,
+    "mfe_mean_bps": 30.150468412816604,
+    "mae_mean_bps": -29.258767431880774,
+    "fwd60_mean_bps": 2.7722618413812374,
+    "hit_rate_fwd60_pos": 0.5576923076923077
+  },
+  "H3_mfe_mae_nonsignal": {
+    "n": 93,
+    "mfe_mean_bps": 23.294970253797008,
+    "mae_mean_bps": -25.764735783201758,
+    "fwd60_mean_bps": -2.0633939985250462,
+    "hit_rate_fwd60_pos": 0.4946236559139785
+  }
+}
