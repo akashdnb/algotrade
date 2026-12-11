@@ -922,6 +922,13 @@ def symbol_bars(sym, cfg, totals, exdates, dev_end, vol_adj, substeps):
     return minutes, bars
 
 
+def _init_worker():
+    cfg = BreakoutConfig.load()
+    totals, exdates, _, vol_adj, substeps, _id = adjustment_tables(tag="full")
+    _G.update(cfg=cfg, totals=totals, exdates=exdates, vol_adj=vol_adj,
+              substeps=substeps, dev_end=date(2024, 12, 31))
+
+
 def _process_symbol(sym):
     """Per-symbol worker (fork pool): bars, look-ahead per variant, detect
     + evaluate per variant. Returns (sym, la_failures, {variant: events})."""
@@ -1000,9 +1007,15 @@ def cmd_study(args) -> int:
     fno = pl.read_parquet(DATA / "fno_eligible.parquet")
     la_failures = {}
     frames = {v: [] for v in VARIANTS}
-    ctx = mp.get_context("fork")
-    with ProcessPoolExecutor(max_workers=4, mp_context=ctx) as pool:
-        for sym, laf, out in pool.map(_process_symbol, ever, chunksize=4):
+    # spawn (not fork): fork after Polars thread-pool creation deadlocks
+    # workers; initializer reloads cached tables in each child
+    ctx = mp.get_context("spawn")
+    with ProcessPoolExecutor(max_workers=4, mp_context=ctx,
+                             initializer=_init_worker) as pool:
+        for i, (sym, laf, out) in enumerate(
+                pool.map(_process_symbol, ever, chunksize=4)):
+            if i % 50 == 0:
+                print("processed", i, "symbols", flush=True)
             for vname, fails in laf.items():
                 la_failures.setdefault(vname, []).append(f"{sym}: {fails}")
             for vname, ev in out.items():
