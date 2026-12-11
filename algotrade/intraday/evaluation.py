@@ -8,11 +8,19 @@ import yaml
 from algotrade.intraday.config import BreakoutConfig
 
 
+from functools import lru_cache
+
+
+@lru_cache(maxsize=4)
+def _cost_card(costs_path: str) -> dict:
+    return yaml.safe_load(open(costs_path).read())["intraday"]
+
+
 def round_trip_cost_bps(entry_price: float, exit_price: float,
                         cfg: BreakoutConfig, costs_path: str = "config/costs.yaml") -> float:
     """Explicit intraday round-trip cost in bps of entry notional (long basis:
     buy at entry_price, sell at exit_price)."""
-    card = yaml.safe_load(open(costs_path).read())["intraday"]
+    card = _cost_card(costs_path)
     n = cfg.notional_inr
     qty = n / entry_price
     buy_val, sell_val = n, qty * exit_price
@@ -39,57 +47,90 @@ def evaluate_symbol_events(events: pl.DataFrame, bars: pl.DataFrame,
     bars = bars.sort(["session_idx", "bar_idx"])
     closes = bars["close"].to_numpy()
     sess_arr = bars["session_idx"].to_numpy()
-    # minute path indexed by (session, minute_of_day)
+    # last bar close per session_idx (square-off fallback)
+    last_close = {}
+    for si, c in zip(sess_arr.tolist(), closes.tolist()):
+        last_close[si] = c
+    # minute path per session: square-off exit + suffix extrema for MFE/MAE
     m = minutes.with_columns(
         (pl.col("ts").dt.hour().cast(pl.Int32) * 60
          + pl.col("ts").dt.minute().cast(pl.Int32)).alias("mod"))
     by_session = {}
     for (sess,), g in m.group_by(["session"], maintain_order=True):
-        by_session[sess] = (g["mod"].to_numpy(), g["q_high"].to_numpy(),
-                            g["q_low"].to_numpy(), g["q_close"].to_numpy())
-    out = []
-    for ev in events.iter_rows(named=True):
-        entry_pos = ev["_bar_pos"] + 1
-        entry = ev["entry_open"]
-        sign = 1.0 if ev["direction"] == "long" else -1.0
-        sess = ev["session_idx"]
-        row = dict(ev)
-        mod, mh, ml, mc = by_session.get(ev["session"], (None,) * 4)
+        g = g.sort("mod")
+        mod = g["mod"].to_numpy()
+        mh = g["q_high"].to_numpy()
+        ml = g["q_low"].to_numpy()
+        mc = g["q_close"].to_numpy()
         exit_px = None
-        if mod is not None:
-            hit = np.where(mod == 15 * 60 + 24)[0]
-            if len(hit):
-                exit_px = float(mc[hit[0]])
-        if exit_px is None:
-            same = np.where(sess_arr == sess)[0]
-            exit_px = float(closes[same[-1]])
-        row["ret_sq"] = sign * (exit_px / entry - 1)
-        mfe = mae = None
-        if mod is not None:
-            entry_mod = int(ev["bar_start"][:2]) * 60 + int(ev["bar_start"][3:]) + 15
-            mask = (mod >= entry_mod) & (mod < 15 * 60 + 25)
-            if mask.any():
-                hi, lo = float(mh[mask].max()), float(ml[mask].min())
-                if sign > 0:
-                    mfe, mae = hi / entry - 1, lo / entry - 1
-                else:
-                    mfe, mae = 1 - lo / entry, 1 - hi / entry
-        row["mfe_sq"], row["mae_sq"] = mfe, mae
-        for h in cfg.horizons_bars:
-            j = entry_pos + h - 1
-            row[f"ret_{h}"] = (sign * (closes[j] / entry - 1)
-                               if j < len(closes) and sess_arr[j] == sess else None)
-        if ev["direction"] == "long":
-            cost = round_trip_cost_bps(entry, exit_px, cfg, costs_path)
+        hit = np.where(mod == 15 * 60 + 24)[0]
+        if len(hit):
+            exit_px = float(mc[hit[0]])
+        keep = mod < 15 * 60 + 25
+        mod_k, mh_k, ml_k = mod[keep], mh[keep], ml[keep]
+        if len(mod_k):
+            suf_hi = np.maximum.accumulate(mh_k[::-1])[::-1]
+            suf_lo = np.minimum.accumulate(ml_k[::-1])[::-1]
         else:
-            cost = round_trip_cost_bps(exit_px, entry, cfg, costs_path) * (exit_px / entry)
-        row["cost_bps"] = cost
-        for h in list(cfg.horizons_bars) + ["sq"]:
-            g_ret = row[f"ret_{h}"]
-            row[f"net_{h}_liquid"] = None if g_ret is None else g_ret - (cost + 8.0) / 1e4
-            row[f"net_{h}_mid"] = None if g_ret is None else g_ret - (cost + 20.0) / 1e4
-        out.append(row)
-    return pl.DataFrame(out)
+            suf_hi = suf_lo = mh_k
+        by_session[sess] = (mod_k, suf_hi, suf_lo, exit_px)
+    ev_cols = {c: events[c].to_list() for c in events.columns}
+    n_ev = events.height
+    entry_pos = np.array(ev_cols["_bar_pos"], dtype=np.int64) + 1
+    entry = np.array(ev_cols["entry_open"], dtype=float)
+    sign = np.where(np.array(ev_cols["direction"]) == "long", 1.0, -1.0)
+    sess_ev = np.array(ev_cols["session_idx"], dtype=np.int64)
+    ret_sq = np.empty(n_ev)
+    mfe_sq = np.full(n_ev, np.nan)
+    mae_sq = np.full(n_ev, np.nan)
+    cost = np.empty(n_ev)
+    rets = {}
+    for h in cfg.horizons_bars:
+        j = entry_pos + h - 1
+        ok = (j < len(closes)) & (sess_arr[np.minimum(j, len(closes) - 1)] == sess_ev)
+        r = np.full(n_ev, np.nan)
+        r[ok] = sign[ok] * (closes[j[ok]] / entry[ok] - 1)
+        rets[h] = r
+    for i in range(n_ev):
+        sess = ev_cols["session"][i]
+        mod_k, suf_hi, suf_lo, exit_px = by_session.get(sess, (None, None, None, None))
+        if exit_px is None:
+            exit_px = last_close[sess_ev[i]]
+        ret_sq[i] = sign[i] * (exit_px / entry[i] - 1)
+        if mod_k is not None and len(mod_k):
+            bs = ev_cols["bar_start"][i]
+            entry_mod = int(bs[:2]) * 60 + int(bs[3:]) + 15
+            i0 = int(np.searchsorted(mod_k, entry_mod))
+            if i0 < len(mod_k):
+                hi, lo = float(suf_hi[i0]), float(suf_lo[i0])
+                if sign[i] > 0:
+                    mfe_sq[i], mae_sq[i] = hi / entry[i] - 1, lo / entry[i] - 1
+                else:
+                    mfe_sq[i], mae_sq[i] = 1 - lo / entry[i], 1 - hi / entry[i]
+        if sign[i] > 0:
+            cost[i] = round_trip_cost_bps(entry[i], exit_px, cfg, costs_path)
+        else:
+            cost[i] = round_trip_cost_bps(exit_px, entry[i], cfg, costs_path) * (exit_px / entry[i])
+    out = events.with_columns(
+        pl.Series("ret_sq", ret_sq),
+        pl.Series("mfe_sq", [None if np.isnan(x) else x for x in mfe_sq]),
+        pl.Series("mae_sq", [None if np.isnan(x) else x for x in mae_sq]),
+        pl.Series("cost_bps", cost),
+    )
+    for h in list(cfg.horizons_bars):
+        r = rets[h]
+        out = out.with_columns(
+            pl.Series(f"ret_{h}", [None if np.isnan(x) else x for x in r]),
+            pl.Series(f"net_{h}_liquid",
+                      [None if np.isnan(x) else x - (c + 8.0) / 1e4 for x, c in zip(r, cost)]),
+            pl.Series(f"net_{h}_mid",
+                      [None if np.isnan(x) else x - (c + 20.0) / 1e4 for x, c in zip(r, cost)]),
+        )
+    out = out.with_columns(
+        pl.Series("net_sq_liquid", ret_sq - (cost + 8.0) / 1e4),
+        pl.Series("net_sq_mid", ret_sq - (cost + 20.0) / 1e4),
+    )
+    return out
 
 
 def cluster_bootstrap_mean(values: np.ndarray, clusters: np.ndarray,
