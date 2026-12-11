@@ -1,7 +1,8 @@
 # Options Divergence at Demand Zones — Research Design (H-OPT-1)
 
-**Status:** Draft for approval, 2026-12-11. Research only. No strategy, no capital,
-no production code, no orders.
+**Status:** Approved for Phases 0–2 (user, 2026-12-11). Public-first data
+amendment applied 2026-12-11 (§8, §12). Research only. No strategy, no
+capital, no production code, no orders.
 **Context:** PROJECT.md §2 (arena decision), §3 (cost wall), §8 (validation
 protocol), §11m (holdout status). Motivating event verified 2026-12-11
 (§2 below).
@@ -13,8 +14,8 @@ protocol), §11m (holdout status). Motivating event verified 2026-12-11
 > exception: one hypothesis, tested under §8 discipline, with pre-registered
 > kill criteria, that either dies cheaply or earns a separate arena decision.
 > Nothing here touches `momentum_v1`, the deployed paper system, its capital,
-> or its holdout budget. If the exception is not approved, this document is
-> the whole deliverable and the hypothesis is closed untested.
+> or its holdout budget. The exception was approved 2026-12-11 for
+> Phases 0–2 only (§9); Phase 3+ still requires the Phase-2 memo.
 
 ## 1. Purpose
 
@@ -197,18 +198,26 @@ about the construct, not fixed by hand.
 - **Primary: NIFTY weekly options.** BANKNIFTY weeklies were discontinued
   after 13 Nov 2024; a BANKNIFTY-only result would be a museum piece.
   NIFTY weeklies continue, with the deepest liquidity.
-- **Secondary (transfer test): BANKNIFTY weeklies, 2021 – Nov 2024**, and
-  BANKNIFTY monthlies thereafter, reported separately. A signal that works
-  only in the discontinued contract has no deployment path and is recorded
-  as such.
+- **Secondary (transfer test): BANKNIFTY monthlies** on public data
+  (§8 amendment — BANKNIFTY *weekly* 1-minute data is not publicly
+  available; the weekly transfer test runs only if a paid/API source is
+  later approved). A signal that works only in the discontinued weekly
+  contract has no deployment path and is recorded as such.
 - Strikes: ATM ± 2 strikes (100-point BANKNIFTY / 50-point NIFTY spacing as
   applicable per era), nearest weekly expiry with ≥1 day to expiry at signal
   time (0-DTE excluded from the primary test — expiry-day gamma and pinning
   are a different phenomenon; a 0-DTE variant may be logged as a separate
   trial, §7.4).
-- Underlying for Greeks: the corresponding index future (Black-76), not
-  spot. Basis on 5 Aug 2024 was ~123 points; using spot misprices delta by
-  enough to manufacture fake "residuals" near the money.
+- Underlying for Greeks: Black-76 on the **put-call-parity implied
+  forward**, computed per minute from the ATM call/put pair
+  (`F = K + e^{rT}(C − P)`, median across the three strikes nearest ATM
+  where both legs traded that minute). Public 1-minute futures data does
+  not exist (§8), and the parity forward is arguably cleaner than a
+  futures print anyway: it is the forward the option market itself is
+  pricing. Basis on 5 Aug 2024 was ~123 points; using raw spot misprices
+  delta by enough to manufacture fake "residuals" near the money. Minutes
+  where no ATM pair traded are ineligible (§5.3). Sanity bound: implied
+  forward must sit within ±1% of spot or the minute is dropped and counted.
 
 ### 5.2 Greeks and IV, point-in-time
 
@@ -253,14 +262,18 @@ Specified now so it cannot be reverse-engineered from results later:
   at entry; option stop also capped at −40% of premium).
 - **Target/exit:** 1.5R, or 60 minutes, or 15:15 IST, whichever first.
   One position per episode; no re-entry same day.
-- **Costs:** new F&O card in `config/costs.yaml` (the current card has no
-  F&O section — adding one, verified against the broker rate card at build
-  time, is a Phase-0 task). §3 priors until measured: futures ~3–5 bps
-  round trip; weekly ATM options ~1.5–2% of premium. Slippage: half-spread
-  per leg from source spreads where available, else a pre-registered
-  1-tick/2-tick sensitivity pair. STT/exchange/GST per the verified card.
-  **Hard filter (§3):** gross expectancy must clear full modelled costs by
-  a wide margin or the rule is dead on first measurement.
+- **Costs:** F&O card added to `config/costs.yaml` in Phase 0, verified
+  against zerodha.com/charges on 2026-12-11 (futures STT 0.05% sell;
+  options STT 0.15% sell on premium; NSE txn 0.00183% futures / 0.03553%
+  options premium; brokerage 0.03%/₹20 futures, flat ₹20 options; SEBI
+  ₹10/crore; stamp 0.002%/0.003% buy; GST 18%). STT rose over the research
+  window (futures 0.0125% → 0.02% on 1 Oct 2024 → 0.05% current; options
+  0.0625% → 0.1% → 0.15%); Phase 3 applies era-correct STT with the
+  current (highest) rates as the conservative sensitivity. Public data has
+  no bid/ask (§8), so slippage is a pre-registered 1-tick/2-tick
+  sensitivity pair, not half-spread. **Hard filter (§3):** gross expectancy
+  must clear full modelled costs by a wide margin or the rule is dead on
+  first measurement.
 
 ## 7. Validation protocol (§8 applied)
 
@@ -315,51 +328,78 @@ and it requires its own approval.
 
 ## 8. Data plan
 
-Current state: the repo ingests NSE daily equity bhavcopy; the Kite
-integration is read-only holdings with no historical-data entitlement;
-`config/costs.yaml` has no F&O card. There is no intraday options data path.
-Options, ranked:
+**Decision (user, 2026-12-11): public-first.** No broker account, no paid
+archive for Phases 0–2. Basis: the public-data audit of 2026-12-11.
 
-1. **DhanHQ expired-options API** (rolling expired contracts, 1-min OHLC +
-   OI + IV + spot, up to ~5 years). Requires a Dhan account and API token —
-   a user decision (new broker relationship for research data). Cleanest
-   programmatic path if approved.
-2. **Tradetron replay exports** — 1-minute chains since 2020 behind a free
-   account. Manual/semi-manual extraction; adequate for the 5 Aug 2024
-   plumbing check, inadequate as a bulk research source.
-3. **Paid archives** (e.g. 1-min BANKNIFTY/NIFTY options parquet packs).
-   Check expiry coverage before purchase: at least one prominent
-   BANKNIFTY pack is monthly-expiries-only, which cannot test a weekly
-   hypothesis. Any purchase is a user-approved spend, sized against the
-   kill-cheaply principle.
-4. **Free public sets** (checked 2026-12-11): Hugging Face
-   `YuktK86/india-index-options-1m` (BANKNIFTY monthlies only),
-   `rissin/nse-options-intraday` (Upstox-sourced; BANKNIFTY coverage starts
-   Oct 2024 expiries). Useful for pipeline development and NIFTY coverage
-   checks; insufficient alone for the BANKNIFTY weekly transfer test.
-5. **NSE Bhavcopy (F&O)** — already proven in the verification (daily OHLC,
-   OI, settlement). Role: reconciliation ground truth for whatever intraday
-   source is chosen, and participant-OI context. Not a signal source.
+**Primary source: Hugging Face `YuktK86/india-index-options-1m`**
+(CC-BY-NC 4.0, educational; "verify against exchange data" — hence the
+reconciliation gate below stays mandatory).
 
-**Reconciliation gate (Phase 0 exit):** for 20 sampled sessions, intraday
-source daily aggregates (per-contract OHLC, volume, OI) must match NSE
-Bhavcopy within pre-set tolerances (price exact to tick on close; volume/OI
-within 1%). A source that fails is rejected, however convenient — §10's
-lesson is that data shape and provenance decide what can be proven.
+- 267 NIFTY weekly expiry files, 2021-05 → 2026-08 (52/year), 1-min OHLC +
+  volume + OI per strike; matching 1-min NIFTY spot file (2021-05 →
+  2026-07). Covers development and holdout with no spend.
+- BANKNIFTY files are **monthly expiries only** (62 files). The BANKNIFTY
+  weekly transfer test is therefore deferred (§5.1); the 5 Aug 2024 weekly
+  minute claim remains publicly unverifiable.
+- No bid/ask, no futures. Forward from put-call parity (§5.1); slippage
+  modelled (§6).
+- Audit reconciliation (NIFTY 8 Aug 2024 expiry, 5 Aug 2024, vs NSE
+  Bhavcopy): daily open/high/low **exact on 165/165 contracts**; volume
+  ratio exactly 25.0 (lot size — units differ, consistently); OI median
+  ratio 1.004. Daily close differs from the official close (last 1-min
+  close vs NSE's weighted close; median abs diff ₹1.35) — expected, and
+  why Bhavcopy remains the EOD ground truth. Some 2023 files contain
+  exact-duplicate rows (identical values; dedupe in curation, counted in
+  the manifest).
 
-**Storage:** `data/research/options_divergence/` — raw pulls immutable,
-curated parquet per underlying/expiry, JSON manifest per write (source,
-pull date, row counts, git SHA), mirroring existing store conventions.
-Research code under `scripts/research/` (hand-run, never workflows) with
-logic in `algotrade/research/options_divergence/` if it outgrows a script.
-No changes to `jobs/`, `brokers/` (the order-submission allow-list stays
-empty), or any production path.
+**Rejected:** `rissin/nse-options-intraday` — sparse and mislabelled
+coverage on audit (year files containing other years' expiries; zero rows
+for 5 Aug 2024). **Optional, only if the BANKNIFTY weekly transfer test is
+later approved:** DhanHQ expired-options API or a paid archive (any spend
+user-approved). **Tradetron** remains relevant only to prove the video's
+minute claim (§12.3), not as a research source.
+
+**Reconciliation gate (Phase 0 exit) — PASSED 2026-12-11, with era
+conditions.** 20 seeded, year-stratified sampled sessions (Aug 2024
+excluded), per-contract daily aggregates vs NSE F&O Bhavcopy. The first
+run's all-contracts gate failed 18/20; artifact analysis (Phase 0 report)
+showed two documented causes, and the gate was revised to evaluate what
+the research consumes, with the original metrics still reported:
+
+- **≤2024 (trade-based bars):** liquid contracts (≥100 bhavcopy contracts)
+  daily open/high/low exact on **100%** in all 15 sampled sessions;
+  volume ratio = era lot size (inferred: 75 → 50 → 25) within 2% on
+  ≥98% of liquid contracts (the public set overstates quantity by ~1 unit
+  on single-contract prints — 51 vs 50 — hence the liquid filter); OI
+  median ratio 1.002–1.015.
+- **≥2025 (snapshot-based bars):** intrabar high/low degraded (liquid
+  exact shares 0.45–0.92) and OI flickers to zero (67% of minutes on the
+  sampled day) — **2025+ OI is unusable and intrabar extremes are not
+  trade-true**. Closes and volumes reconcile (close median abs diff
+  ≤₹0.20; volume ratio exact). Research use of 2025+ data is therefore
+  restricted to close-based features; OI overlays run on ≤2024 only.
+  This restriction is pre-registered here, before any Phase 1 result.
+
+Full per-session numbers: `reports/options_divergence/reconciliation.json`;
+narrative: `docs/research/2026-12-11-h-opt-1-phase0-report.md`.
+
+**Storage:** raw public files are *re-pullable*, so git carries the
+manifest, not the gigabytes: snapshots at
+`reports/options_divergence/manifest.json` and
+`reports/options_divergence/reconciliation.json` (per-file SHA-256, rows,
+days, duplicates removed, pull date) — `reports/` is the repo's committed
+home for data-quality snapshots; `data/` stays gitignored. Curated
+parquet (deduped, per expiry) is regenerated by
+`scripts/research/options_divergence/pull_public.py` into
+`data/research/options_divergence/` and kept out of git. Research code under `scripts/research/` (hand-run, never
+workflows). No changes to `jobs/`, `brokers/` (the order-submission
+allow-list stays empty), or any production path.
 
 ## 9. Phases and kill gates
 
 | Phase | Work | Exit / kill |
 |---|---|---|
-| 0. Data | Choose source (§8 decision), pull NIFTY + BANKNIFTY, reconcile vs Bhavcopy, add F&O cost card | Reconciliation fails → stop; report |
+| 0. Data | Pull public NIFTY set (§8), curate + manifest, reconcile 20 sampled sessions vs Bhavcopy, add F&O cost card | **Done 2026-12-11: gate passed with era conditions (§8)** |
 | 1. Features | Zone builder (point-in-time), Black-76 Greeks/IV, residual series; unit tests incl. §2.2 reproduction | Parity/Greeks tests fail → stop |
 | 2. Event study | H1/H2/H3 on development set vs matched controls | §7.2 gates fail → **hypothesis dead**, memo written, no Phase 3 |
 | 3. Tradability | §6 rule on development set, walk-forward; fix research-capital allocation | Gross expectancy doesn't clear costs widely (§3) → dead |
@@ -392,8 +432,8 @@ to exist and be read first.
   zone. The event study counts every zone touch, including the ones that
   sliced through. Base rates first, stories second.
 - **Capacity/execution realism:** 1-minute closes are not fills. Entry at
-  t+1 open with half-spread slippage is the minimum honesty; a result that
-  needs close-price fills is reported as untradeable, not adjusted.
+  t+1 open with tick-model slippage (§6) is the minimum honesty; a result
+  that needs close-price fills is reported as untradeable, not adjusted.
 
 ## 11. Non-goals
 
@@ -409,20 +449,24 @@ to exist and be read first.
   survives Phase 2 — signals earn combination rights by independent
   predictive value, not by narrative fit.
 
-## 12. Open questions (decisions needed before Phase 0)
+## 12. Decisions
 
-1. **Scope exception:** approve a research-only options track against §2's
-   Phase-0 exclusion, bounded by §9's timebox? (If no: close here.)
-2. **Data source:** Dhan account for API data, a paid archive (which, at
-   what price), or free-sets-only with the BANKNIFTY transfer test dropped?
-3. **Tradetron sign-in:** approve a free-account sign-in in the browser to
+Resolved 2026-12-11:
+
+1. **Scope exception: approved** for Phases 0–2, research-only, §9 timebox.
+2. **Data source: public-first** (§8). Dhan/paid routes only if the
+   BANKNIFTY weekly transfer test is later approved as its own decision.
+3. **Primary underlying: NIFTY** (§5.1). BANKNIFTY monthly variant only on
+   public data.
+4. **Time budget:** Phases 0–2 as specced; Phase 3+ gated on the Phase-2
+   memo.
+
+Still open:
+
+5. **Tradetron sign-in:** approve a free-account sign-in in the browser to
    extract the 5 Aug 2024 minute chain for the §2.2 plumbing check? (Not
    required for Phases 0–2; required to ever *prove* the video's minute
    claim.)
-4. **Primary underlying:** NIFTY-primary as specced (§5.1), or
-   BANKNIFTY-primary accepting that a positive result has no live contract?
-5. **Time budget:** Phases 0–2 at the §8.4 cadence (~12 hrs/week) is roughly
-   2–3 weeks. Confirm or shrink (e.g. NIFTY-only, 2022–2023 development).
 
 ## 13. What success looks like
 

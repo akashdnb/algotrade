@@ -43,3 +43,39 @@ slippage:
   impact_coefficient: 0.6
   # Never assume more than this share of a session's volume can be traded.
   max_participation: 0.05
+
+# --- F&O card (H-OPT-1 Phase 0) ---------------------------------------------
+# Source: zerodha.com/charges, fetched 2026-12-11.
+# STT rose over the research window; apply era-correct STT in backtests and
+# run the current (highest) rates as the conservative sensitivity.
+#   futures STT sell: 0.0125% -> 0.02% (2024-10-01) -> 0.05% (current)
+#   options STT sell: 0.0625% -> 0.10% (2024-10-01) -> 0.15% (current)
+# The 0.05/0.15 breakpoint date is unverified; Phase 3 must pin it before
+# era-correct modelling, or use current rates throughout (conservative).
+fno_futures:
+  brokerage_pct: 0.0003     # 0.03% or Rs 20/order, whichever is lower
+  brokerage_cap: 20.0
+  stt_sell_pct: 0.0005      # 0.05%, sell side, on turnover
+  stt_sell_pct_pre_2024_10: 0.000125
+  stt_sell_pct_2024_10: 0.0002
+  txn_pct: 0.0000183        # NSE 0.00183%
+  sebi_pct: 0.000001        # Rs 10 per crore
+  stamp_buy_pct: 0.00002    # 0.002%, buy side only
+  gst_pct: 0.18             # on (brokerage + sebi + txn) only
+
+fno_options:
+  brokerage_flat: 20.0      # Rs 20 per executed order
+  stt_sell_pct: 0.0015      # 0.15%, sell side, on premium
+  stt_sell_pct_pre_2024_10: 0.000625
+  stt_sell_pct_2024_10: 0.001
+  stt_exercise_pct: 0.0015  # 0.15% of intrinsic value, bought options exercised
+  txn_pct: 0.0003553        # NSE 0.03553% on premium
+  sebi_pct: 0.000001        # Rs 10 per crore of premium
+  stamp_buy_pct: 0.00003    # 0.003%, buy side only, on premium
+  gst_pct: 0.18
+
+# Public 1-min data carries no bid/ask, so F&O slippage is a tick model,
+# not half-spread. Sensitivity pair is pre-registered in the H-OPT-1 spec §6.
+fno_slippage:
+  tick_size: 0.05           # NSE index options/futures minimum tick (Rs)
+  ticks_per_leg: [1, 2]     # sensitivity pair; report both, gate on 2
