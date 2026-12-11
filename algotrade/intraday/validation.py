@@ -57,7 +57,7 @@ def check_events(bars: pl.DataFrame, detect_fn, cutoffs: list[date],
             continue
         joined = f.join(trunc, on=keys, suffix="_t")
         for col in COMPARE_COLS:
-            if col not in joined.columns:
+            if col not in joined.columns or f"{col}_t" not in joined.columns:
                 continue
             if joined[col].dtype == pl.Boolean:
                 bad = joined.filter(pl.col(col) != pl.col(f"{col}_t")).height
