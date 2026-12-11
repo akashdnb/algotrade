@@ -199,7 +199,7 @@ def derive_applied_factors(pairs: pl.DataFrame,
         p10 = o_sorted[len(o_sorted) // 10]
         p90 = o_sorted[min(len(o_sorted) - 1, 9 * len(o_sorted) // 10)]
         a_ratio = med([b / x for b, x in zip(bo_s, o_s) if x]) or a0
-        if mo and (p90 - p10) / mo < 0.06:
+        if len(o_s) < 40 or (mo and (p90 - p10) / mo < 0.06):
             lo, hi = a_ratio * 0.985, a_ratio * 1.015
         else:
             lo, hi = a0 * 0.9, a0 * 1.1
