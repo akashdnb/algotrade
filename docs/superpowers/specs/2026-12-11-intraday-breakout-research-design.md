@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-11
 **Branch:** `research/intraday-breakout-v1` (forked from `feat/demand-analysis` @ `4f794b2`; record branch — never merged, no PR)
-**Status:** Pre-registration draft. No event results have been computed. The only data examined so far is the Phase 0 availability/reconciliation audit (§4), which inspected data *quality*, not strategy outcomes.
+**Status:** Pre-registration draft. Universe definition resolved 2026-12-11 (U-300T). No event results have been computed. The only data examined so far is the Phase 0 availability/reconciliation audit (§4), which inspected data *quality*, not strategy outcomes.
 
 ## 1. Question
 
@@ -27,7 +27,7 @@ Out of scope: overnight holds, options, the monthly factor portfolio, demand/sup
 
 "Nifty 300" is not an official NSE Indices product (verified against the Oct 2026 Benchmark Riskometer index list). It is used by NSE Indices only as a strategy-index eligible universe ("top 300 by 6-month average free-float mcap and turnover"). The study therefore pre-registers its own reproducible definition:
 
-**Primary (U-300T):** at each semi-annual cut-off (31 Jan / 31 Jul, effective last trading day of Mar / Sep, mirroring Nifty 500's calendar):
+**Primary (U-300T) — CHOSEN by the user 2026-12-11** over mcap rank-300 and the repo monthly liquid-300: at each semi-annual cut-off (31 Jan / 31 Jul, effective last trading day of Mar / Sep, mirroring Nifty 500's calendar):
 
 - Eligible: top 800 by *both* 6-month average daily turnover and 6-month average daily full market cap where mcap history is available; traded ≥90% of sessions in the prior 6 months; listed ≥1 month. Where PIT shares-outstanding history is unavailable, eligibility is top-800 by turnover alone (documented deviation).
 - Universe: top 300 eligible by 6-month average daily **turnover**. Turnover ranking is chosen over mcap ranking because (a) it is exactly reproducible from Algotrade's daily bhavcopy panel (`core/universe.py` pattern), (b) intraday tradeability is a turnover property, not a size property.
