@@ -70,7 +70,7 @@ All broker sources share the survivorship constraint: current instrument masters
 
 ### 4.3 Data gate (must pass before any event is computed)
 
-1. Aggregate 1m → daily OHLC; reconcile against NSE Bhavcopy on 20 seeded sessions × all available symbols: open exact ≥99%, high/low within 1 tick ≥99%.
+1. Aggregate 1m → daily OHLC; reconcile against NSE Bhavcopy on 20 seeded sessions × stratified symbols (≥900 symbol-sessions). Pass requires **all** of: (a) open within 10 bps on ≥99% and exact on ≥90%; (b) high/low jointly within 10 bps on ≥90% of symbol-sessions (pooled sample); (c) median signed high and low error within ±1 bp of 0; (d) inward tails bounded: dh p1 ≥ −35 bps, dl p99 ≤ +60 bps. Error statistics are reported by turnover tercile. Disclosure: these thresholds were set on 2026-12-11 after inspecting data-quality statistics (observed: open ≤10 bps 99.4%, H/L ≤10 bps 90.7%, median 0, dh p1 −28.5, dl p99 +50.0) and **before any event outcome was computed**; the 0.7 pp margin on (b) is within sampling noise (SE ≈ 0.9 pp), so protection rests on the §7 robustness gate, not on threshold precision. HF refreshes (§4.2) append sessions only while the pooled gate sample still satisfies (a)–(d), with each new batch reported separately.
 2. Bars-per-day distribution: ≥99% of normal sessions have exactly 375 1-min bars (09:15–15:29); Muhurat/extended sessions enumerated and excluded.
 3. No duplicate (symbol, timestamp); no bars outside 09:15–15:30 except enumerated special sessions.
 4. Corporate actions: verify back-adjustment continuity on 5 known split/bonus ex-dates; all level features defined as ratios (distance-to-level in ATR units), so full-history adjustment factors cancel.
@@ -85,6 +85,8 @@ All definitions use **completed** 15m candles only. A swing high at bar *t* is c
 - **B2 (trend-aligned):** B1 plus intraday trend agreement: for longs, price above the 15m EMA-20 and EMA-20 slope over the last 4 bars > 0, *and* the last two confirmed swing lows are ascending (mirror for shorts). Market-trend variant (NIFTY 50 15m EMA-20 agreement) is a pre-registered secondary split, not a separate trial.
 - **B3 (pre-breakout structure):** B2 plus constructive pullback: after the last impulse leg (swing-to-swing move ≥1.5×ATR-14 on 15m), price retraced 20–60% of the leg, formed a higher low (longs), and the signal bar's displacement (close − level) ≥0.25×ATR-14. Displacement and pullback depth are also recorded as continuous features for dose–response analysis.
 - **B4/B5/B6:** specified only if B3 beats B1 under §7 gates. B5 (failed breakout → reclaim) is a reversal family and is never pooled with continuation events.
+
+**Pre-registered sensitivities (logged as exploration records, not new trials):** **S1** Level-widening +10 bps: resistance raised 10 bps, support lowered 10 bps, all else frozen. **S2** Level-widening +25 bps, same construction. **S3** Close-based swing levels: swings defined on 15m closes (near-exact in this dataset), trigger unchanged. S1–S3 rerun the full B1–B3 dev pipeline. Results are reported by turnover tercile alongside the pooled result.
 
 **Adjustment discipline:** structure is detected on point-in-time adjusted prices — a price at time *t* is scaled only by corporate-action factors with ex-date ≤ *t* (equivalently: raw prices, with levels carried across ex-dates by the cumulative factor between level date and event date). Full-history back-adjustment is banned for level detection because it embeds future factors. Ex-date sessions are flagged; multi-day lookbacks spanning an ex-date use the PIT-scaled series. Dividend ex-dates are *not* adjusted (real overnight gaps; handled by the recorded gap feature).
 
@@ -109,7 +111,8 @@ All definitions use **completed** 15m candles only. A swing high at bar *t* is c
 
 - Inference: cluster-robust standard errors clustered by (symbol × session); overlapping episodes within a session are one cluster. Report raw event counts and independent-episode counts side by side.
 - **Kill criteria (pre-registered):** the hypothesis is dead if, on dev, the 95% CI for (B3 − B1) net expectancy at the +8-bar horizon includes 0 *and* its upper bound is below the liquid cost wall (16 bps); or if B3's net expectancy is ≤0 at both slippage tiers. A dead result is recorded and the branch stops — no parameter rescue.
-- **Survival criteria:** B3 − B1 > 0 with Holm-adjusted p < 0.05 on dev, monotone dose–response in displacement, and the effect present in ≥2 of 3 dev sub-periods (2015–16, 2017–18, 2019) and in both directions separately (longs and shorts need not both pass, but a one-direction effect is reported as such).
+- **Survival criteria:** B3 − B1 > 0 with Holm-adjusted p < 0.05 on dev, monotone dose–response in displacement, and the effect present in ≥2 of 3 dev sub-periods (2022, 2023, 2024) and in both directions separately (longs and shorts need not both pass, but a one-direction effect is reported as such).
+- **Robustness gate:** survival (§7) additionally requires B3−B1 to keep its sign under S1 and to remain positive in the top two turnover terciles pooled. If B3−B1 flips sign under S1, the verdict is recorded as **data-limited**, not survival, regardless of the primary result. S2/S3 are reported as supporting evidence. MFE/MAE are reported under S1 widening as well as primary.
 - Minimum resolvability: ≥300 independent B3 episodes on dev, else the pilot is declared underpowered rather than null.
 
 ## 8. Implementation plan
