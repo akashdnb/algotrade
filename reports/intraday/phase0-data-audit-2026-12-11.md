@@ -41,9 +41,11 @@ Can: B1 vs B2 vs B3 price-structure comparisons, time-of-day effects, MFE/MAE on
 
 Cannot: relative-volume features (no volume), mid/small-cap behaviour (top-100 only), post-2022 regimes (tick reform, CAS), survivorship-free estimates. A pilot null kills the hypothesis cheaply; a pilot positive is a reason to fund the broker pull, not a result.
 
-## 3. Confirmatory data path (broker APIs)
+## 3. Confirmatory data path (broker APIs, audited 2026-12-11)
 
-[PENDING — appended from the broker-API audit.]
+A second public dataset changes the pilot: HF `xxparthparekhxx/indian-stock-market-minute-data` — Upstox-sourced 1m, 2022-01-03 → 2026-11-14, 3,182 symbols (EQ/BE/BZ + ETFs + indices), OHLCV, split/bonus-adjusted, MIT compilation licence, monthly refresh; stock-wise layout at `Radha7/indian-stock-market-minute-data-stockwise`. Live sample (RELIANCE 2024-06-03): 375/375 minutes, no duplicates; aggregated prices exactly ×2 Bhavcopy (Oct-2024 1:1 bonus back-adjustment), close matches Bhavcopy *Last*, volume 1.1% light (closing-auction volume outside minute candles). Author's caveat: names delisted before the Jan-2026 build are absent — survivorship residue to quantify. **This becomes the primary pilot source (U-300T, with volume, dev 2022–2024 / holdout 2025–2026)**; Tiru is demoted to pre-2022 price-only robustness. `BharathPESU/nifty50-1min-data` (MIT, volume, 2015+) is a possible pre-2022 large-cap volume cross-check.
+
+Broker options for confirmation: **Kite Connect ₹500/mo** (minute data from 2015; 15m ≤200d/request; ~6,300 requests for 300 symbols — recommended primary); **Upstox free** (2022+, 2,000 req/30min — recommended second-vendor cross-check); FYERS Prime ₹499+GST/mo (2017+, 500/min); Dhan ₹499/30d (5y, dominated); Angel One free but unadjusted/unverified. NSE publishes no free intraday archive (Bhavcopy is EOD-only and remains the reconciliation/PIT layer). Paid vendors (TrueData ~₹1.7–3.3k/mo, NSE D&A institutional) are unnecessary at this scale. Every broker source is current-master-only: PIT membership stays Algotrade's build, missing member-days audited per source.
 
 ## 4. Universe note
 

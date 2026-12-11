@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-11
 **Branch:** `research/intraday-breakout-v1` (forked from `feat/demand-analysis` @ `4f794b2`; record branch — never merged, no PR)
-**Status:** Pre-registration draft. Universe definition resolved 2026-12-11 (U-300T). No event results have been computed. The only data examined so far is the Phase 0 availability/reconciliation audit (§4), which inspected data *quality*, not strategy outcomes.
+**Status:** Pre-registration draft. No event results have been computed. The only data examined so far is the Phase 0 availability/reconciliation audit (§4), which inspected data *quality*, not strategy outcomes.
 
 ## 1. Question
 
@@ -27,7 +27,7 @@ Out of scope: overnight holds, options, the monthly factor portfolio, demand/sup
 
 "Nifty 300" is not an official NSE Indices product (verified against the Oct 2026 Benchmark Riskometer index list). It is used by NSE Indices only as a strategy-index eligible universe ("top 300 by 6-month average free-float mcap and turnover"). The study therefore pre-registers its own reproducible definition:
 
-**Primary (U-300T) — CHOSEN by the user 2026-12-11** over mcap rank-300 and the repo monthly liquid-300: at each semi-annual cut-off (31 Jan / 31 Jul, effective last trading day of Mar / Sep, mirroring Nifty 500's calendar):
+**Primary (U-300T):** at each semi-annual cut-off (31 Jan / 31 Jul, effective last trading day of Mar / Sep, mirroring Nifty 500's calendar):
 
 - Eligible: top 800 by *both* 6-month average daily turnover and 6-month average daily full market cap where mcap history is available; traded ≥90% of sessions in the prior 6 months; listed ≥1 month. Where PIT shares-outstanding history is unavailable, eligibility is top-800 by turnover alone (documented deviation).
 - Universe: top 300 eligible by 6-month average daily **turnover**. Turnover ranking is chosen over mcap ranking because (a) it is exactly reproducible from Algotrade's daily bhavcopy panel (`core/universe.py` pattern), (b) intraday tradeability is a turnover property, not a size property.
@@ -39,7 +39,7 @@ Out of scope: overnight holds, options, the monthly factor portfolio, demand/sup
 
 **Tradeability layer (PIT, daily):** price band, EQ/BE series, ASM/GSM/ESM stage, F&O eligibility, tick-size regime. Signals on untradeable stock-days are recorded as events but excluded from tradeable expectancy; both numbers are reported.
 
-**Pilot universe (Phase 0–2 on public data):** the 99 stocks in the public 1-minute dataset (§4) — approximately the 2022 Nifty 100. This is survivorship-biased and is labelled as such everywhere; pilot results can kill the hypothesis cheaply but cannot confirm it. Confirmatory runs require the §4 broker-data path with U-300T/U-300S.
+**Pilot universe (Phase 0–2 on public data):** U-300T itself, built from Bhavcopy turnover, on the public 2022–2026 1-minute dataset (§4) — 3,182 symbols upstream, so the full turnover-ranked 300 is covered with volume. Residual bias: names delisted before the dataset's Jan-2026 build are absent upstream; missing PIT member-days are quantified and reported per review period. The pre-2022 price-only dataset (§4) serves as a labelled robustness pilot on ~99 large caps.
 
 ## 4. Data
 
@@ -52,11 +52,21 @@ Out of scope: overnight holds, options, the monthly factor portfolio, demand/sup
 | HF `Tiru8055/NSE_top100_OHLC_1min_tf` | 63.95M 1-min rows, 99 stocks + NIFTY 50 + NIFTY BANK, 2015-02-02 → 2022-10-25, **OHLC only — no volume**. Back-adjusted (RELIANCE Sep-2017 bonus continuity verified). Reconciliation vs NSE Bhavcopy (15 symbol-sessions, 2021–2022): daily open exact, high/low within ≤₹0.9, close differs only by the official-close (VWAP) convention. Median 375 bars/day. Anomalies: 7 Diwali Muhurat sessions (17:38–18:45) and 2021-02-24 extended session — flagged/excluded. No licence stated: research use only, no redistribution. |
 | Broker historical APIs | See §4.2 (audit appended to the Phase 0 report). |
 
-**Consequence:** public data can carry a price-only pilot (B1–B3 structure/trend features; **no relative-volume features**). The full specification — 300 symbols, volume, post-2022 — requires a broker API pull.
+**Consequence (updated after the broker audit, §4.2):** a second public dataset — HF `xxparthparekhxx/indian-stock-market-minute-data` (Upstox-sourced 1m, 2022-01-03 → 2026-11-14, 3,182 symbols, OHLCV, MIT compilation licence; stock-wise layout `Radha7/indian-stock-market-minute-data-stockwise`) — carries the primary pilot on U-300T *with* volume. A live reconciliation sample (RELIANCE 2024-06-03: 375/375 minutes, prices exact ×2 vs Bhavcopy after the Oct-2024 1:1 bonus back-adjustment, volume 1.1% light = closing-auction gap) supports it pending the §4.3 gate. The Tiru dataset becomes the pre-2022 price-only robustness pilot.
 
-### 4.2 Confirmatory data path
+### 4.2 Confirmatory data path (broker-API audit, 2026-12-11)
 
-[PENDING broker-API audit: Kite / Upstox / Dhan / Fyers depths, costs, rate limits.]
+| Source | 15m depth | Cost | Notes |
+|---|---|---|---|
+| Kite Connect | minute from 2015 (15m ≤200d/request, 3 req/s) | ₹500/mo | Deepest broker history; back-adjusted (splits/bonuses/rights/spin-offs, not ordinary dividends); current instrument master only. 300 symbols ≈ 6,300 requests. **Recommended confirmatory primary.** |
+| Upstox v3 | minutes from Jan 2022 (1-month requests, 2,000/30min) | free | Splits/bonuses adjusted, dividends/demergers not; delisted unavailable. **Recommended free second-vendor cross-check** (and upstream of the public pilot dataset). |
+| FYERS Prime | intraday from Dec 2017 | ₹499+GST/mo | 500 req/min; free tier = 1y only. Co-primary if Kite friction binds. |
+| DhanHQ | rolling 5y | ₹499/30d (Data API) | Dominated by Kite/Upstox unless already a customer. |
+| Angel One | claims 2016+, **unadjusted** | free | Unverified depth; tertiary check only with own CA ledger. |
+| NSE archives | EOD only | — | No free intraday archive; Bhavcopy is the reconciliation + PIT-membership layer. |
+| Paid vendors | — | ₹1.7k+/mo | Not needed at 15m/Nifty-300 scale; only for pre-2015, delisted intraday, or bid/ask. |
+
+All broker sources share the survivorship constraint: current instrument masters, delisted names unrecoverable. PIT membership is therefore always Algotrade's own build (§3), and missing member-days are audited per source. The confirmatory decision (Kite ₹500/mo vs free-Upstox-only) is the user's; the pilot proceeds public-first either way.
 
 ### 4.3 Data gate (must pass before any event is computed)
 
@@ -76,6 +86,10 @@ All definitions use **completed** 15m candles only. A swing high at bar *t* is c
 - **B3 (pre-breakout structure):** B2 plus constructive pullback: after the last impulse leg (swing-to-swing move ≥1.5×ATR-14 on 15m), price retraced 20–60% of the leg, formed a higher low (longs), and the signal bar's displacement (close − level) ≥0.25×ATR-14. Displacement and pullback depth are also recorded as continuous features for dose–response analysis.
 - **B4/B5/B6:** specified only if B3 beats B1 under §7 gates. B5 (failed breakout → reclaim) is a reversal family and is never pooled with continuation events.
 
+**Adjustment discipline:** structure is detected on point-in-time adjusted prices — a price at time *t* is scaled only by corporate-action factors with ex-date ≤ *t* (equivalently: raw prices, with levels carried across ex-dates by the cumulative factor between level date and event date). Full-history back-adjustment is banned for level detection because it embeds future factors. Ex-date sessions are flagged; multi-day lookbacks spanning an ex-date use the PIT-scaled series. Dividend ex-dates are *not* adjusted (real overnight gaps; handled by the recorded gap feature).
+
+**Volume features (primary pilot, 2022+ data):** relative volume = signal-bar volume ÷ median volume of the same 15m time-slot over the trailing 20 sessions (same-slot baseline, never daily-average). Recorded for every event; the pre-registered secondary split is rel-volume ≥1.5 vs <1.5 within B3. Relative volume is *not* part of the B3 definition in v1 — adding it as a filter requires a new registered trial. Minute volume excludes closing-auction volume (~1% of daily); baselines are built within the intraday series only.
+
 **Recorded per event:** symbol, ISIN, session, signal bar time, direction, level, level age, swing structure flags, pullback depth, displacement/ATR, time-of-day bucket, gap vs prior close, opening-range position, regime flags (stock + index), tradeability flags, F&O eligibility.
 
 **Time-of-day buckets (pre-registered):** 09:30–10:30, 10:30–12:30, 12:30–14:00, 14:00–15:00. The 09:15 opening bar never generates a signal (opening auction noise; gap behaviour is a recorded feature). No signals after 15:00 (insufficient horizon before square-off).
@@ -86,8 +100,9 @@ All definitions use **completed** 15m candles only. A swing high at bar *t* is c
 
 ## 6. Sample split and trial discipline
 
-- Pilot (Tiru 2015–2022): dev = 2015-02 → 2019-12; holdout = 2020-01 → 2022-10. The pilot holdout is *not* the project holdout (the daily study's 2022+ window was inspected for drawdown diagnostics; intraday event returns on overlapping days are different measurements, but the overlap is disclosed, not hidden).
-- Confirmatory (broker data): dev = pilot dev years re-run on U-300T; confirmation = 2023-01 → latest, **one look**, registered before the pull.
+- Primary pilot (public 2022–2026, U-300T): dev = 2022-01 → 2024-12; holdout = 2025-01 → 2026-11, untouched until §7 survival criteria pass on dev. Disclosure: the daily study inspected 2022+ for drawdown diagnostics; intraday event returns are different measurements on overlapping days, but the overlap is stated, not hidden — the broker-data confirmation below is the clean look.
+- Robustness pilot (Tiru 2015–2022, price-only, ~99 large caps): same B1–B3 definitions minus volume features; reported separately, never pooled with the primary. Its role is to check the phenomenon is not a 2022+ artefact.
+- Confirmatory (broker data): Kite 2015→latest re-run on U-300T with the frozen v1 config; confirmation window = the broker pull's 2025–2026 segment cross-validated against the free Upstox pull, **one look**, registered before the pull.
 - Trials registered in `config/trials.jsonl` via `backtest/registry.register` with name prefix `intraday_breakout_` (trial ids on this branch will collide with the zones branch's 10–12; harmless while never merged, names carry the disambiguation). Primary comparisons: exactly 3 (B2−B1, B3−B2, B3−B1), Holm-corrected. Every additional configuration explored is logged as an exploration record with its count.
 
 ## 7. Statistics and kill criteria
@@ -114,8 +129,8 @@ Pure-function detector (`detect_events(bars, config, as_of) -> list[Event]`), po
 
 ## 9. Known limitations (stated before results)
 
-1. Pilot universe is survivorship-biased (2022 top-100); pilot effect sizes are upper-biased if breakout quality correlates with survival.
-2. No volume in pilot data: the video's volume-confirmation claim is untestable until the broker pull. B3's displacement term partially proxies participation but is not volume.
+1. Primary-pilot data (2022+) misses names delisted before its Jan-2026 upstream build; missing PIT member-days are quantified, and effect sizes may be upper-biased if breakout quality correlates with survival. The pre-2022 robustness pilot is survivorship-biased outright (2022 top-100).
+2. Volume is testable on the primary pilot (2022+) but not pre-2022; the video's volume claim therefore gets a 2022+ test first and a pre-2022 test only via the broker pull.
 3. Back-adjusted pilot prices embed full-history adjustment factors; ratio-defined features cancel this, absolute-level features are banned by design.
 4. 15m OHLC MFE/MAE overstates achievable excursion vs 1m path; pilot uses 1m path.
 5. Regime breaks inside the sample (tick reform Jun-2024/Apr-2025, sliding operating range Nov-2024, CAS Aug/Dec-2026) affect only the confirmatory window; era splits are pre-registered there.
