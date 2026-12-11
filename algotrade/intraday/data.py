@@ -121,139 +121,344 @@ def validate_factors(exdates: pl.DataFrame, totals: pl.DataFrame) -> pl.DataFram
 def derive_applied_factors(pairs: pl.DataFrame,
                            mult_dates: dict | None = None,
                            div_dates: dict | None = None,
+                           div_amounts: dict | None = None,
                            ) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
-    """Applied adjustments from (Bhavcopy open, dataset open) pairs.
+    """Applied adjustments from (Bhavcopy open, dataset open) pairs — v2.
 
-    The dataset's adjustment is empirically P_raw = (P_dataset + D(t)) * F(t):
-    multiplicative F(t) stepping at split/bonus/demerger ex-dates, plus an
-    additive dividend term D(t) (cumulative future dividends in dataset
-    share basis) stepping down at dividend ex-dates — despite the dataset's
-    "not dividend adjusted" label (GNFC: D = 46.5 -> 16.5 -> 0 exactly).
+    Repair of the v1 derivation after the amended population gate failed
+    criterion (a) (98.66% vs >=99%, 2026-12-12). Root causes found in v1,
+    each fixed here by a general rule (no per-symbol patches):
 
-    Step dates come from the NSE corporate-action feed (mult_dates /
-    div_dates: symbol -> ex-dates), augmented by >5% ratio steps the feed
-    misses. Within each multiplicative segment, bo = a*o + b_k is fit
-    robustly (a = F, b_k/a = D on dividend sub-segment k) by alternating
-    trimmed medians; fitted F ratios across boundaries give the factors,
-    so cumfactor telescopes exactly. Boundaries whose fitted factor is
-    ~1 (feed action the dataset did not apply) produce no step.
+    1. Rights-issue factors (0.9-4.2%) were missed: feed step dates excluded
+       rights (classify gives them no price_factor) and the ratio-step
+       detector required >5%. v2 takes rights ex-dates as multiplicative
+       boundaries (caller includes them in mult_dates) and detects residual
+       level shifts down to ~20 bps from the data itself.
+    2. v1 forced the additive-dividend model bo = a*o + b_k with a shared
+       per multiplicative segment. The dataset's dividend adjustment is
+       additive for some symbols (GNFC: D = 46.5 -> 16.5 -> 0 exactly) and
+       multiplicative for others (GODFRYPHLP/SOBHA/TATACONSUM: bo/o ratio
+       constant across dividend eras). v2 fits bo = A_k*o + B_k freely per
+       dividend sub-segment, which nests both models, and anchors the
+       multiplicative level a_mseg per segment by model selection
+       (additive: A_k constant; multiplicative: B_k = 0, A_k = a*g_k with
+       g_k from feed dividend amounts; free: last-sub-segment anchor).
+    3. v1 dropped boundaries whose fitted factor was within 2% of 1 and
+       snapped levels to rationals within 0.1% — the snap alone could
+       inject up to 10 bps of systematic error, the whole gate budget.
+       v2 keeps boundaries by a significance test on A ratios and snaps
+       factors only within fit uncertainty.
+    4. Misdated boundaries (dataset applies an adjustment days after the
+       feed ex-date, e.g. PCJEWELLER split) contaminated segment medians.
+       v2 refines each boundary +-7 sessions by residual improvement and
+       adds data-detected boundaries (e.g. EMAMILTD's bounded May-Jun 2023
+       offset window) until no sustained >20 bps residual shift remains.
 
-    pairs: (symbol, session, bo, o). Returns
-    (exdates[symbol, ex_date, factor], totals[symbol, factor_total],
-     divsteps[symbol, start_date, d_level]).
+    pairs: (symbol, session, bo, o) with identity-resolved Bhavcopy opens.
+    Returns (exdates[symbol, ex_date, factor], totals[symbol, factor_total],
+             substeps[symbol, start_date, g_level, d_level]) where the PIT
+    price is q(t) = g_level * P_dataset(t) + d_level (proportional to raw
+    within each multiplicative segment) and raw reconstruction is
+    P_raw(t) = q(t) * a_mseg(t), a_mseg from totals/cumfactor.
     """
+    import math
     import statistics
 
-    def trimmed_level(seg: list[float]) -> float:
-        med = statistics.median(seg)
-        tight = [r for r in seg if abs(r / med - 1) < 0.002] if med else seg
-        return statistics.median(tight) if tight else med
+    def med(xs):
+        return statistics.median(xs) if xs else 0.0
 
-    def ratio_steps(vals: list[float]) -> list[int]:
-        steps, i = [], 10
-        while i < len(vals) - 5:
-            before = statistics.median(vals[i - 10:i])
-            after = statistics.median(vals[i:i + 10])
-            if abs(after / before - 1) > 0.05 and abs(vals[i] / after - 1) < 0.03:
-                steps.append(i)
-                i += 15
+    def fit_ab(bo_s: list[float], o_s: list[float]):
+        """Robust bo = A*o + B. Returns (A, B, se_A_rel, resid_bps list)."""
+        n = len(bo_s)
+        if n == 0:
+            return 1.0, 0.0, 1.0, []
+        if n < 8:
+            a = med([b / x for b, x in zip(bo_s, o_s) if x])
+            return a, 0.0, 0.05, [ (b - a * x) / b * 1e4 for b, x in zip(bo_s, o_s)]
+        # Theil-Sen slope on pair subsample
+        mo = med(o_s)
+        slopes = []
+        step = max(1, n // 60)
+        for i in range(0, n, step):
+            for j in range(i + step, n, step):
+                do = o_s[j] - o_s[i]
+                if abs(do) > 0.02 * mo:
+                    slopes.append((bo_s[j] - bo_s[i]) / do)
+        a0 = med(slopes) if slopes else med([b / x for b, x in zip(bo_s, o_s) if x])
+        if not a0 or a0 <= 0:
+            a0 = med([b / x for b, x in zip(bo_s, o_s) if x]) or 1.0
+
+        def resid_med(a: float) -> float:
+            b = med([bo_s[t] - a * o_s[t] for t in range(n)])
+            return med([abs(bo_s[t] - a * o_s[t] - b) for t in range(n)])
+
+        # narrow price range => A/B tradeoff ill-determined; constrain A
+        # near the median ratio so B absorbs the level (general guard for
+        # short sub-segments, e.g. bounded dataset offset windows)
+        o_sorted = sorted(o_s)
+        p10 = o_sorted[len(o_sorted) // 10]
+        p90 = o_sorted[min(len(o_sorted) - 1, 9 * len(o_sorted) // 10)]
+        a_ratio = med([b / x for b, x in zip(bo_s, o_s) if x]) or a0
+        if mo and (p90 - p10) / mo < 0.06:
+            lo, hi = a_ratio * 0.985, a_ratio * 1.015
+        else:
+            lo, hi = a0 * 0.9, a0 * 1.1
+        gr = (5 ** 0.5 - 1) / 2
+        c, d = hi - gr * (hi - lo), lo + gr * (hi - lo)
+        for _ in range(30):
+            if resid_med(c) < resid_med(d):
+                hi, d = d, c
+                c = hi - gr * (hi - lo)
             else:
-                i += 1
-        return steps
+                lo, c = c, d
+                d = lo + gr * (hi - lo)
+        a = (lo + hi) / 2
+        b = med([bo_s[t] - a * o_s[t] for t in range(n)])
+        resid = [(bo_s[t] - a * o_s[t] - b) / bo_s[t] * 1e4 for t in range(n)]
+        mad = med([abs(r - med(resid)) for r in resid])
+        sd_o = statistics.pstdev(o_s) if n > 1 else mo
+        se = (1.4826 * mad / 1e4) / (math.sqrt(n) * (sd_o / mo)) if sd_o > 0 else 0.05
+        return a, b, max(se, 1e-5), resid
 
     mult_dates = mult_dates or {}
     div_dates = div_dates or {}
-    ex_rows, tot_rows, div_rows = [], [], []
+    div_amounts = div_amounts or {}
+    ex_rows, tot_rows, sub_rows = [], [], []
+    pairs = pairs.filter((pl.col("bo") > 0) & (pl.col("o") > 0))
+    _sym_i = 0
     for (sym,), g in pairs.sort(["symbol", "session"]).group_by(
             ["symbol"], maintain_order=True):
+        _sym_i += 1
+        if _sym_i % 100 == 0:
+            print(f"derive_applied_factors: {_sym_i} symbols", flush=True)
         ss = g["session"].to_list()
-        bo = g["bo"].to_list()
-        o = g["o"].to_list()
+        bo = [float(x) for x in g["bo"].to_list()]
+        o = [float(x) for x in g["o"].to_list()]
         n = len(ss)
         if not n:
             continue
         idx = {d: i for i, d in enumerate(ss)}
-        ratio = [b / x if x else 1.0 for b, x in zip(bo, o)]
-        m_idx = sorted({idx[d] for d in mult_dates.get(sym, []) if d in idx}
-                       | set(ratio_steps(ratio)))
-        d_idx = sorted({idx[d] for d in div_dates.get(sym, []) if d in idx})
-        mbounds = [0] + [i for i in m_idx if 0 < i < n] + [n]
-        bounds = sorted(set(mbounds) | {i for i in d_idx if 0 < i < n})
-        seg_of = [sum(1 for b in mbounds[1:-1] if b <= bounds[k])
-                  for k in range(len(bounds) - 1)]
-        n_mseg = len(mbounds) - 1
-        # Fit bo = a*o + b_k per multiplicative segment by golden-section
-        # search on the median absolute residual (b_k profiled out as the
-        # per-sub-segment median). Alternating medians stick in local
-        # optima when D is large; the residual surface in `a` is sharp and
-        # unimodal, so direct search is exact.
-        def fit_a(m: int) -> float:
-            subs = [k for k in range(len(bounds) - 1) if seg_of[k] == m]
+        bounds = sorted({0, n}
+                        | {idx[d] for d in mult_dates.get(sym, []) if d in idx and 0 < idx[d] < n}
+                        | {idx[d] for d in div_dates.get(sym, []) if d in idx and 0 < idx[d] < n})
 
-            def resid(a: float) -> float:
-                rs = []
-                for k in subs:
-                    seg = [bo[t] - a * o[t]
-                           for t in range(bounds[k], bounds[k + 1])]
-                    b = statistics.median(seg)
-                    rs.extend(abs(x - b) for x in seg)
-                return statistics.median(rs)
+        _fit_cache: dict = {}
 
-            a0 = trimmed_level(ratio[mbounds[m]:mbounds[m + 1]])
-            lo, hi = a0 * 0.5, a0 * 2.0
-            gr = (5 ** 0.5 - 1) / 2
-            c, d = hi - gr * (hi - lo), lo + gr * (hi - lo)
-            for _ in range(60):
-                if resid(c) < resid(d):
-                    hi, d = d, c
-                    c = hi - gr * (hi - lo)
-                else:
-                    lo, c = c, d
-                    d = lo + gr * (hi - lo)
-            return (lo + hi) / 2
+        def fit_all(bnds):
+            fits, resid = [], [0.0] * n
+            for k in range(len(bnds) - 1):
+                key = (bnds[k], bnds[k + 1])
+                if key not in _fit_cache:
+                    _fit_cache[key] = fit_ab(bo[bnds[k]:bnds[k + 1]],
+                                             o[bnds[k]:bnds[k + 1]])
+                a, b, se, r = _fit_cache[key]
+                fits.append((a, b, se))
+                for t, rv in enumerate(r):
+                    resid[bnds[k] + t] = rv
+            return fits, resid
 
-        a_vals = [fit_a(m) for m in range(n_mseg)]
-        b_vals = [0.0] * (len(bounds) - 1)
-        for k in range(len(bounds) - 1):
-            a = a_vals[seg_of[k]]
-            b_vals[k] = statistics.median(
-                [bo[t] - a * o[t] for t in range(bounds[k], bounds[k + 1])])
-        # Snap fitted F levels to exact rationals when within 0.1%
-        # (split/bonus factors are exact rationals; f32 source prices limit
-        # fitted precision to ~1e-4, which breaks tick-exact reconstruction
-        # for high-priced names). Demerger factors stay fitted.
-        def snap(a: float) -> float:
-            best, best_err = a, 0.001
-            for q in range(1, 21):
-                p = round(a * q)
-                if p >= 1 and abs(p / q / a - 1) < best_err:
-                    best, best_err = p / q, abs(p / q / a - 1)
-            return best
+        def cost(bnds, fits, resid):
+            return med([abs(x) for x in resid])
 
-        a_vals = [snap(a) for a in a_vals]
-        kept_m, kept_a = [], [a_vals[0]]
-        for m in range(1, n_mseg):
-            if abs(a_vals[m] / kept_a[-1] - 1) > 0.02:
-                kept_m.append(mbounds[m])
-                kept_a.append(a_vals[m])
+        fits, resid = fit_all(bounds)
+        for _it in range(6):
+            changed = False
+            # boundary refinement +-7 sessions (first 3 passes only)
+            if 3 <= _it < 5:
+                pass
             else:
-                a_vals[m] = kept_a[-1]
-        for k, s in enumerate(kept_m, start=1):
-            ex_rows.append({"symbol": sym, "ex_date": ss[s],
-                            "factor": kept_a[k - 1] / kept_a[k]})
-        tot_rows.append({"symbol": sym, "factor_total": float(kept_a[0])})
+                for bi in range(1, len(bounds) - 1):
+                    b0 = bounds[bi]
+                    best_b, best_c = b0, None
+                    for cand in range(max(bounds[bi - 1] + 10, b0 - 7),
+                                      min(bounds[bi + 1] - 10, b0 + 7) + 1):
+                        if cand == b0:
+                            continue
+                        trial = bounds[:bi] + [cand] + bounds[bi + 1:]
+                        tf, tr = fit_all(trial)
+                        seg = tr[bounds[bi - 1]:bounds[bi + 1]]
+                        c = med([abs(x) for x in seg])
+                        if best_c is None or c < best_c:
+                            best_b, best_c = cand, c
+                    base_seg = med([abs(x) for x in resid[bounds[bi - 1]:bounds[bi + 1]]])
+                    if best_b != b0 and best_c is not None and best_c < 0.92 * base_seg:
+                        bounds[bi] = best_b
+                        fits, resid = fit_all(bounds)
+                        changed = True
+            # residual step detection
+            best = None
+            for k in range(len(bounds) - 1):
+                s0, s1 = bounds[k], bounds[k + 1]
+                if s1 - s0 < 36:
+                    continue
+                w = 12
+                for s in range(s0 + w, s1 - w):
+                    shift = med(resid[s:s + w]) - med(resid[s - w:s])
+                    if abs(shift) > 18:
+                        if best is None or abs(shift) > best[1]:
+                            best = (s, abs(shift))
+            if best is not None:
+                bounds = sorted(bounds + [best[0]])
+                fits, resid = fit_all(bounds)
+                changed = True
+            if not changed:
+                break
+        # merge indistinguishable adjacent sub-segments
+        merged = True
+        while merged and len(bounds) > 2:
+            merged = False
+            for k in range(len(bounds) - 2):
+                a1, b1, se1 = fits[k]
+                a2, b2, se2 = fits[k + 1]
+                se_r = math.sqrt(se1 ** 2 + se2 ** 2)
+                mb = med(bo[bounds[k]:bounds[k + 2]])
+                if (abs(a2 / a1 - 1) < max(0.0015, 2 * se_r)
+                        and abs(b2 - b1) / mb < 0.0008):
+                    bounds = bounds[:k + 1] + bounds[k + 2:]
+                    fits, resid = fit_all(bounds)
+                    merged = True
+                    break
+        # classify multiplicative boundaries: a split/bonus/rights step
+        # scales both A and B (B = a*D, D unchanged across the boundary);
+        # a dividend step leaves A unchanged (additive) or moves A by the
+        # dividend factor with B ~ 0 (multiplicative). Feed adjacency is
+        # the primary signal; the B/A constancy test covers steps the
+        # feed misses.
+        feed_mult_idx = {idx[d] for d in mult_dates.get(sym, []) if d in idx}
+        feed_div_idx = {idx[d] for d in div_dates.get(sym, []) if d in idx}
+
+        def _near(s: set, b: int) -> bool:
+            return any(abs(b - x) <= 3 for x in s)
+
+        mult_at = []
+        for k in range(len(bounds) - 2):
+            a1, b1, se1 = fits[k]
+            a2, b2, se2 = fits[k + 1]
+            se_r = math.sqrt(se1 ** 2 + se2 ** 2)
+            bnd = bounds[k + 1]
+            a_test = abs(a2 / a1 - 1) > max(0.0025, 3 * se_r)
+            mb = med(bo[bounds[k]:bounds[k + 2]])
+            ba_const = abs(b2 / a2 - b1 / a1) * a1 / mb < 0.0015
+            if _near(feed_mult_idx, bnd) and a_test:
+                mult_at.append(k + 1)
+            elif a_test and ba_const and not _near(feed_div_idx, bnd):
+                mult_at.append(k + 1)
+        seg_starts = [0] + mult_at + [len(bounds) - 1]
+        # feed multiplicative dividend factors g_k per sub-segment
+        divs = sorted(div_amounts.get(sym, []))
+        g_feed = []
         for k in range(len(bounds) - 1):
-            div_rows.append({"symbol": sym, "start_date": ss[bounds[k]],
-                             "d_level": float(b_vals[k] / a_vals[seg_of[k]])})
+            start_d = ss[bounds[k]]
+            gf = 1.0
+            for ex_d, amt in divs:
+                if ex_d > start_d and amt:
+                    j = idx.get(ex_d)
+                    pc = bo[j - 1] if j and j > 0 else None
+                    if pc and pc > amt:
+                        gf *= max(0.8, 1.0 - amt / pc)
+            g_feed.append(gf)
+        # per-segment anchor a_mseg by model selection
+        a_segs, se_segs = [], []
+        for si in range(len(seg_starts) - 1):
+            ks = list(range(seg_starts[si], seg_starts[si + 1]))
+            a_vals = [fits[k][0] for k in ks]
+            b_vals = [fits[k][1] for k in ks]
+            se_vals = [fits[k][2] for k in ks]
+            # additive model: A constant (a by golden search, B_k profiled)
+            def seg_resid_add(a: float) -> float:
+                rs = []
+                for k in ks:
+                    b = med([bo[u] - a * o[u]
+                             for u in range(bounds[k], bounds[k + 1])])
+                    rs.extend(abs(bo[t] - a * o[t] - b)
+                              for t in range(bounds[k], bounds[k + 1]))
+                return med(rs)
+
+            def seg_resid_mult(a: float) -> float:
+                return med([abs(bo[t] - a * g_feed[k] * o[t])
+                            for k in ks for t in range(bounds[k], bounds[k + 1])])
+
+            def golden(f, a0):
+                lo, hi = a0 * 0.95, a0 * 1.05
+                gr = (5 ** 0.5 - 1) / 2
+                c, d = hi - gr * (hi - lo), lo + gr * (hi - lo)
+                for _ in range(30):
+                    if f(c) < f(d):
+                        hi, d = d, c
+                        c = hi - gr * (hi - lo)
+                    else:
+                        lo, c = c, d
+                        d = lo + gr * (hi - lo)
+                return (lo + hi) / 2
+
+            a_add = golden(seg_resid_add, med(a_vals))
+            res_add = seg_resid_add(a_add)
+            # multiplicative model: B=0, A = a*g_feed
+            a_mult = golden(seg_resid_mult,
+                            med([a_vals[i] / g_feed[ks[i]] for i in range(len(ks))]))
+            res_mult = seg_resid_mult(a_mult)
+            res_free = med([abs(bo[t] - fits[k][0] * o[t] - fits[k][1])
+                            for k in ks for t in range(bounds[k], bounds[k + 1])])
+            if res_add <= 1.15 * res_free and res_add <= res_mult:
+                a_m = a_add
+            elif res_mult <= 1.15 * res_free and res_mult < res_add:
+                a_m = a_mult
+            else:
+                mb_seg = med([bo[t] for k in ks
+                              for t in range(bounds[k], bounds[k + 1])])
+                a_m = (a_vals[-1] if abs(b_vals[-1]) / mb_seg < 0.002
+                       else a_vals[-1] / g_feed[ks[-1]])
+            a_segs.append(a_m)
+            se_segs.append(1.0 / math.sqrt(sum(1.0 / max(s, 1e-5) ** 2 for s in se_vals)))
+        # factors + snap within uncertainty, anchored at last segment
+        def _seg_resid_with_a(si: int, a_m: float) -> float:
+            rs = []
+            for k in range(seg_starts[si], seg_starts[si + 1]):
+                a_k, b_k, _ = fits[k]
+                scale = a_m / a_segs[si]
+                rs.extend(abs(bo[t] - a_k * scale * o[t] - b_k * scale)
+                          for t in range(bounds[k], bounds[k + 1]))
+            return med(rs)
+
+        factors = []
+        for si in range(len(a_segs) - 1):
+            f = a_segs[si] / a_segs[si + 1]
+            se_f = math.sqrt(se_segs[si] ** 2 + se_segs[si + 1] ** 2)
+            best, best_err = f, max(0.0005, 4 * se_f)
+            for q in range(1, 25):
+                p = round(f * q)
+                if p >= 1 and abs(p / q / f - 1) < best_err:
+                    best, best_err = p / q, abs(p / q / f - 1)
+            if best != f:
+                # accept the snap only if reconstruction does not degrade
+                base = _seg_resid_with_a(si, a_segs[si])
+                snapped = _seg_resid_with_a(si, a_segs[si + 1] * best)
+                if snapped > 1.05 * base:
+                    best = f
+            factors.append(best)
+        a_adj = [0.0] * len(a_segs)
+        a_adj[-1] = a_segs[-1]
+        for si in range(len(a_segs) - 2, -1, -1):
+            a_adj[si] = a_adj[si + 1] * factors[si]
+        for si, f in enumerate(factors):
+            ex_rows.append({"symbol": sym, "ex_date": ss[bounds[seg_starts[si + 1]]],
+                            "factor": float(f)})
+        tot_rows.append({"symbol": sym, "factor_total": float(a_adj[0])})
+        for si in range(len(seg_starts) - 1):
+            for k in range(seg_starts[si], seg_starts[si + 1]):
+                sub_rows.append({"symbol": sym, "start_date": ss[bounds[k]],
+                                 "g_level": float(fits[k][0] / a_adj[si]),
+                                 "d_level": float(fits[k][1] / a_adj[si])})
     exdates = pl.DataFrame(ex_rows, schema={"symbol": pl.Utf8,
                                             "ex_date": pl.Date,
                                             "factor": pl.Float64})
     totals = pl.DataFrame(tot_rows, schema={"symbol": pl.Utf8,
                                             "factor_total": pl.Float64})
-    divsteps = pl.DataFrame(div_rows, schema={"symbol": pl.Utf8,
+    substeps = pl.DataFrame(sub_rows, schema={"symbol": pl.Utf8,
                                               "start_date": pl.Date,
+                                              "g_level": pl.Float64,
                                               "d_level": pl.Float64})
-    return exdates.sort(["symbol", "ex_date"]), totals, divsteps.sort(
+    return exdates.sort(["symbol", "ex_date"]), totals, substeps.sort(
         ["symbol", "start_date"])
 
 
@@ -271,13 +476,14 @@ def cumfactors(exdates: pl.DataFrame, totals: pl.DataFrame) -> pl.DataFrame:
 def apply_pit_adjustment(minutes: pl.DataFrame, exdates: pl.DataFrame,
                          totals: pl.DataFrame,
                          vol_adjusted: frozenset = frozenset(),
-                         divsteps: pl.DataFrame | None = None) -> pl.DataFrame:
+                         substeps: pl.DataFrame | None = None) -> pl.DataFrame:
     """Add q_* PIT series + ex-date flags. minutes: (symbol, ts, ohlc, volume).
 
-    q_price = P_dataset + D(t): the dataset's additive dividend adjustment
-    is undone, leaving split/bonus-adjusted, dividend-unadjusted prices —
-    proportional to raw prices at every event date, so breakout/ATR/return
-    computations equal raw-basis PIT computations. q_volume divides raw
+    q_price = g_level * P_dataset + d_level per dividend sub-segment
+    (derive_applied_factors v2): undoes the dataset's dividend adjustment
+    under either the additive (g=1) or multiplicative (d=0) model, leaving
+    split/bonus/rights-adjusted, dividend-unadjusted prices proportional
+    to raw prices within each multiplicative segment. q_volume divides raw
     dataset volume by cumfactor; symbols in `vol_adjusted` ship adjusted
     volume and pass through.
     """
@@ -288,24 +494,27 @@ def apply_pit_adjustment(minutes: pl.DataFrame, exdates: pl.DataFrame,
         pl.col("factor_total").fill_null(1.0).alias("adj_total"))
     if not cf.is_empty():
         df = df.join_asof(
-            cf.select(["symbol", "ex_date", "cumfactor"]),
+            cf.sort(["symbol", "ex_date"]).select(["symbol", "ex_date", "cumfactor"]),
             left_on="session", right_on="ex_date", by="symbol", strategy="backward")
     else:
         df = df.with_columns(pl.lit(1.0).alias("cumfactor"))
     df = df.with_columns(pl.col("cumfactor").fill_null(1.0))
-    if divsteps is not None and not divsteps.is_empty():
+    if substeps is not None and not substeps.is_empty():
         df = df.join_asof(
-            divsteps.select(["symbol", "start_date", "d_level"]),
+            substeps.sort(["symbol", "start_date"]).select(
+                ["symbol", "start_date", "g_level", "d_level"]),
             left_on="session", right_on="start_date", by="symbol",
             strategy="backward")
     else:
-        df = df.with_columns(pl.lit(0.0).alias("d_level"))
-    df = df.with_columns(pl.col("d_level").fill_null(0.0).alias("div_adj"))
+        df = df.with_columns(pl.lit(1.0).alias("g_level"),
+                             pl.lit(0.0).alias("d_level"))
+    df = df.with_columns(pl.col("g_level").fill_null(1.0),
+                         pl.col("d_level").fill_null(0.0).alias("div_adj"))
     ex_frames = []
     if not exdates.is_empty():
         ex_frames.append(exdates.select(["symbol", "ex_date"]))
-    if divsteps is not None and not divsteps.is_empty():
-        ex_frames.append(divsteps.select(
+    if substeps is not None and not substeps.is_empty():
+        ex_frames.append(substeps.select(
             ["symbol", pl.col("start_date").alias("ex_date")]))
     if ex_frames:
         ex = pl.concat(ex_frames).unique().with_columns(
@@ -315,12 +524,12 @@ def apply_pit_adjustment(minutes: pl.DataFrame, exdates: pl.DataFrame,
     else:
         df = df.with_columns(pl.lit(False).alias("is_exdate"))
     df = df.with_columns(pl.col("is_exdate").fill_null(False))
-    d = pl.col("div_adj")
+    gl, dl = pl.col("g_level"), pl.col("d_level")
     return df.with_columns(
-        (pl.col("open") + d).alias("q_open"),
-        (pl.col("high") + d).alias("q_high"),
-        (pl.col("low") + d).alias("q_low"),
-        (pl.col("close") + d).alias("q_close"),
+        (gl * pl.col("open") + dl).alias("q_open"),
+        (gl * pl.col("high") + dl).alias("q_high"),
+        (gl * pl.col("low") + dl).alias("q_low"),
+        (gl * pl.col("close") + dl).alias("q_close"),
         pl.when(pl.col("symbol").is_in(list(vol_adjusted)))
         .then(pl.col("volume").cast(pl.Float64))
         .otherwise(pl.col("volume").cast(pl.Float64) / pl.col("cumfactor"))
@@ -330,13 +539,12 @@ def apply_pit_adjustment(minutes: pl.DataFrame, exdates: pl.DataFrame,
 def reconstruct_raw(minutes: pl.DataFrame) -> pl.DataFrame:
     """Undo back-adjustment for Bhavcopy reconciliation.
 
-    P_raw(t) = (P_dataset(t) + D(t)) * F_total / cumfactor(t); needs
-    adj_total, cumfactor and div_adj from apply_pit_adjustment.
+    P_raw(t) = q_price(t) * a_mseg(t), a_mseg = adj_total / cumfactor;
+    needs q_* columns, adj_total and cumfactor from apply_pit_adjustment.
     """
     f = pl.col("adj_total") / pl.col("cumfactor")
-    d = pl.col("div_adj")
     return minutes.with_columns(
-        ((pl.col("open") + d) * f).alias("raw_open"),
-        ((pl.col("high") + d) * f).alias("raw_high"),
-        ((pl.col("low") + d) * f).alias("raw_low"),
-        ((pl.col("close") + d) * f).alias("raw_close"))
+        (pl.col("q_open") * f).alias("raw_open"),
+        (pl.col("q_high") * f).alias("raw_high"),
+        (pl.col("q_low") * f).alias("raw_low"),
+        (pl.col("q_close") * f).alias("raw_close"))

@@ -32,9 +32,18 @@ class _SwingCursor:
         return self.sw[max(0, self.i - 2):self.i]
 
 
-def detect_events(bars: pl.DataFrame, cfg: BreakoutConfig) -> pl.DataFrame:
+def detect_events(bars: pl.DataFrame, cfg: BreakoutConfig,
+                  level_widen_bps: float = 0.0,
+                  swing_basis: str = "hl") -> pl.DataFrame:
     """bars: one symbol, sorted, columns from bars.resample_15m. Returns B1
-    episode rows with b2/b3 flags and features."""
+    episode rows with b2/b3 flags and features.
+
+    Sensitivity variants (spec §5, pre-registered): level_widen_bps raises
+    resistance / lowers support by that many bps (S1 +10, S2 +25; trigger,
+    displacement and pullback geometry all use the widened level, raw_level
+    records the unwidened swing price); swing_basis="close" defines swings
+    on 15m closes instead of highs/lows (S3).
+    """
     bars = bars.sort(["session_idx", "bar_idx"])
     o = bars["open"].to_numpy(); h = bars["high"].to_numpy()
     l = bars["low"].to_numpy(); c = bars["close"].to_numpy()
@@ -45,7 +54,11 @@ def detect_events(bars: pl.DataFrame, cfg: BreakoutConfig) -> pl.DataFrame:
         return pl.DataFrame()
     a = atr(h, l, c, cfg.atr_period)
     e = ema(c, cfg.b2_ema_period)
-    sh, sl = swings(h, l, cfg.swing_confirmation_bars)
+    if swing_basis == "close":
+        sh, sl = swings(c, c, cfg.swing_confirmation_bars)
+    else:
+        sh, sl = swings(h, l, cfg.swing_confirmation_bars)
+    w = level_widen_bps / 1e4
     cur = {"sh": _SwingCursor(sh), "sl": _SwingCursor(sl)}
     lo_t, hi_t = cfg.signal_window
     rows = []
@@ -64,7 +77,8 @@ def detect_events(bars: pl.DataFrame, cfg: BreakoutConfig) -> pl.DataFrame:
             lvl = cur["sh"].last() if direction == "long" else cur["sl"].last()
             if lvl is None:
                 continue
-            lvl_bar, level, _ = lvl
+            lvl_bar, raw_level, _ = lvl
+            level = raw_level * (1 + w) if direction == "long" else raw_level * (1 - w)
             if sess[s] - sess[lvl_bar] > cfg.level_max_age_sessions:
                 continue
             beyond = c[s] > level if direction == "long" else c[s] < level
