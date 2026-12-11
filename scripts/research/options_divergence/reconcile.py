@@ -91,7 +91,7 @@ def bhavcopy(day: pd.Timestamp) -> pd.DataFrame:
             df = pd.read_csv(z.open(name), low_memory=False)
         out = pd.DataFrame({
             "symbol": df["SYMBOL"],
-            "expiry": pd.to_datetime(df["EXPIRY_DT"]).dt.date.astype(str),
+            "expiry": pd.to_datetime(df["EXPIRY_DT"], format="mixed").dt.date.astype(str),
             "strike": df["STRIKE_PR"].astype(float),
             "option_type": df["OPTION_TYP"],
             "open": df["OPEN"].astype(float),

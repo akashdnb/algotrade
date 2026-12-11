@@ -191,6 +191,23 @@ mechanical zone definition cannot reproduce a zone near 49,650–49,800 for
 5 Aug 2024 from data available on 2 Aug 2024, that is reported as a finding
 about the construct, not fixed by hand.
 
+**Phase 1 finding (2026-12-11): it cannot.** The swing-low construct's
+live zones on 5 Aug 2024 were 50,438 / 51,749 / 51,997 (plus May lows);
+the June base lows (49,530–49,799, 10–14 Jun) are higher lows after the
+4 Jun crash low, not fractal swing lows, and 5 Aug registers no swing
+touch. A second mechanical construct was therefore implemented as a
+variant — **base zones**: maximal sets of ≥4 daily lows within a 0.5%
+band over the prior 60 sessions, overlapping sets merged, known from the
+session after the 4th qualifying low. It reproduces a June base zone
+[49,530.45, 49,900.20] and a touch at 11:18 IST on 5 Aug (low 49,898.80,
+decline 1.67%). Neither construct reproduces the presenter's Fibonacci
+anchor; the base construct reproduces the consolidation the presenter
+pointed at. **Decision required before Phase 2:** primary construct
+(swing, base, or both as separate pre-registered variants — each
+construct evaluated counts in the §7.4 trial registry). Event counts for
+both are in the Phase 1 report; no forward returns were examined in
+making this comparison.
+
 ## 5. Signal construction
 
 ### 5.1 Instruments and universe
@@ -400,7 +417,7 @@ allow-list stays empty), or any production path.
 | Phase | Work | Exit / kill |
 |---|---|---|
 | 0. Data | Pull public NIFTY set (§8), curate + manifest, reconcile 20 sampled sessions vs Bhavcopy, add F&O cost card | **Done 2026-12-11: gate passed with era conditions (§8)** |
-| 1. Features | Zone builder (point-in-time), Black-76 Greeks/IV, residual series; unit tests incl. §2.2 reproduction | Parity/Greeks tests fail → stop |
+| 1. Features | Zone builder (point-in-time), Black-76 Greeks/IV, residual series; unit tests incl. §2.2 reproduction | **Done 2026-12-11: 23/23 tests; swing construct fails §4 check, base variant added — primary-construct decision pending (§4)** |
 | 2. Event study | H1/H2/H3 on development set vs matched controls | §7.2 gates fail → **hypothesis dead**, memo written, no Phase 3 |
 | 3. Tradability | §6 rule on development set, walk-forward; fix research-capital allocation | Gross expectancy doesn't clear costs widely (§3) → dead |
 | 4. Holdout | One look, §7.3 gates | Fail → H4 dead permanently (§8.3) |
