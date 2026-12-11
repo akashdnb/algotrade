@@ -1034,6 +1034,7 @@ def cmd_study(args) -> int:
         tradeable, member = _filter_tradeable(events, mem, fno)
         results[vname] = (tradeable, member)
         tradeable.write_parquet(DATA / f"dev_events_{vname}.parquet")
+        member.write_parquet(DATA / f"dev_events_{vname}_member.parquet")
         print(vname, "member episodes:", member.height,
               "tradeable:", tradeable.height)
     summary = write_dev_report(results["primary"][0], results["primary"][1],
@@ -1231,12 +1232,12 @@ def write_dev_report(ev, all_events, la_lines, results, cmp_note=""):
         "B3_mid_ci": [b3_mid[1] * 1e4, b3_mid[2] * 1e4],
     }
     underpowered = b3.height < 300
-    dead = (d31[1] <= 0 <= d31[2] and d31[2] * 1e4 < 16) or \
+    dead = (d31[2] <= 0 <= d31[3] and d31[3] * 1e4 < 16) or \
            (b3_liq[0] <= 0 and b3_mid[0] <= 0)
-    survives_primary = (d31[0] > 0 and adj_p[2] < 0.05 and monotone
+    survives_primary = (d31[1] > 0 and adj_p[2] < 0.05 and monotone
                         and subperiod_ok >= 2)
     s1_d31 = sens_summary["S1_widen10"]["B3_B1_liquid_bps"]
-    sign_kept = (s1_d31 > 0) == (d31[0] > 0) and s1_d31 != 0
+    sign_kept = (s1_d31 > 0) == (d31[1] > 0) and s1_d31 != 0
     robustness_ok = bool(sign_kept and top2[0] > 0)
     if underpowered:
         verdict = "UNDERPOWERED"
@@ -1257,8 +1258,8 @@ def write_dev_report(ev, all_events, la_lines, results, cmp_note=""):
     lines += ["", "## §7 verdict", "",
               f"- B3 independent episodes: {b3.height} "
               f"({'UNDERPOWERED (<300)' if underpowered else 'resolvable'})",
-              f"- B3-B1 net +8 liquid: {fmt_bps(d31[0])} bps "
-              f"[{fmt_bps(d31[1])}, {fmt_bps(d31[2])}], Holm p={adj_p[2]:.3f}",
+              f"- B3-B1 net +8 liquid: {fmt_bps(d31[1])} bps "
+              f"[{fmt_bps(d31[2])}, {fmt_bps(d31[3])}], Holm p={adj_p[2]:.3f}",
               f"- B3 net expectancy: liquid {fmt_bps(b3_liq[0])} bps, "
               f"mid {fmt_bps(b3_mid[0])} bps",
               f"- Dose-response monotone: {monotone}; sub-periods positive: {subperiod_ok}/3",
