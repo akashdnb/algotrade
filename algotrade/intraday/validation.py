@@ -30,13 +30,24 @@ class IntradayLookaheadReport:
 def check_events(bars: pl.DataFrame, detect_fn, cutoffs: list[date],
                  tol: float = 1e-9) -> IntradayLookaheadReport:
     """detect_fn(bars) -> events frame (all symbols)."""
-    full = detect_fn(bars)
+    keys = ["symbol", "session", "bar_idx", "direction"]
+
+    def _norm(ev):
+        # detect_fn returns a column-less empty frame when a symbol has
+        # no bars/events; normalize to an empty keyed frame
+        if "session" not in ev.columns:
+            return pl.DataFrame(schema={"symbol": pl.Utf8,
+                                        "session": pl.Date,
+                                        "bar_idx": pl.Int64,
+                                        "direction": pl.Utf8})
+        return ev
+
+    full = _norm(detect_fn(bars))
     failures: list[str] = []
     for cutoff in cutoffs:
         trunc_bars = bars.filter(pl.col("session") <= cutoff)
-        trunc = detect_fn(trunc_bars)
+        trunc = _norm(detect_fn(trunc_bars))
         f = full.filter(pl.col("session") <= cutoff)
-        keys = ["symbol", "session", "bar_idx", "direction"]
         f_keys = set(map(tuple, f.select(keys).iter_rows()))
         t_keys = set(map(tuple, trunc.select(keys).iter_rows()))
         if f_keys != t_keys:
