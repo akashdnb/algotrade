@@ -1,0 +1,21 @@
+# H-BRK-1 pre-registered parameters (spec 2026-12-11). Do not tune on results;
+# changes require a new registered trial.
+timeframe_minutes: 15
+swing_confirmation_bars: 2
+level_max_age_sessions: 5
+signal_window: ["09:30", "15:00"]
+time_buckets: [["09:30","10:30"],["10:30","12:30"],["12:30","14:00"],["14:00","15:00"]]
+entry: next_bar_open
+force_exit: "15:25"
+horizons_bars: [1, 2, 4, 8, 16]
+atr_period: 14
+b2_ema_period: 20
+b2_ema_slope_bars: 4
+b3_impulse_min_atr: 1.5
+b3_pullback_retrace: [0.20, 0.60]
+b3_displacement_min_atr: 0.25
+min_valid_minutes_per_bar: 12
+pilot_dev: ["2015-02-02", "2019-12-31"]
+pilot_holdout: ["2020-01-01", "2022-10-25"]
+cost_card: intraday
+slippage_tiers_bps_per_leg: {liquid: 4.0, mid: 10.0}
