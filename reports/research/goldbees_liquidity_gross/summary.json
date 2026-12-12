@@ -1,0 +1,77 @@
+{
+  "sessions": 22,
+  "trades": 43,
+  "long_trades": 24,
+  "short_trades": 19,
+  "wins": 3,
+  "losses": 40,
+  "win_rate": 0.06976744186046512,
+  "gross_win_rate": 0.06976744186046512,
+  "gross_total_r": -28.775262254434484,
+  "avg_gross_r": -0.6691921454519647,
+  "total_costs_per_share_sum": 0.0,
+  "total_cost_drag_r": 0.0,
+  "net_total_r": -28.775262254434484,
+  "avg_net_r": -0.6691921454519647,
+  "by_side": {
+    "long": {
+      "trades": 24,
+      "gross_total_r": -24.0,
+      "gross_win_rate": 0.0,
+      "net_total_r": -24.0,
+      "avg_net_r": -1.0
+    },
+    "short": {
+      "trades": 19,
+      "gross_total_r": -4.775262254434483,
+      "gross_win_rate": 0.15789473684210525,
+      "net_total_r": -4.775262254434483,
+      "avg_net_r": -0.251329592338657
+    }
+  },
+  "median_net_r": -1.0,
+  "profit_factor": 0.28061844363913796,
+  "max_daily_drawdown_r": -26.77526225443448,
+  "avg_trades_per_session": 1.9545454545454546,
+  "cost_bps_per_side": 0.0,
+  "skipped_no_previous_session": 0,
+  "net_positive_sessions": 3,
+  "net_negative_sessions": 18,
+  "instrument": "GOLDBEES",
+  "exchange": "NSE",
+  "timeframe": "1-minute",
+  "requested_start": "2026-10-14",
+  "requested_end": "2026-11-13",
+  "data_available_through": "2026-11-13",
+  "requested_window_complete": true,
+  "coverage_check": {
+    "calendar_source": "https://huggingface.co/datasets/Pavanksudnc/indian-stock-market-minute-data/resolve/main/calendar.csv",
+    "calendar_coverage_through": "2026-11-13",
+    "expected_sessions_in_known_calendar": 22,
+    "observed_sessions": 22,
+    "missing_sessions_in_known_calendar": [],
+    "expected_last_weekday": "2026-11-13",
+    "calendar_covers_requested_end": true
+  },
+  "data_source": {
+    "source": "https://huggingface.co/datasets/Pavanksudnc/indian-stock-market-minute-data",
+    "source_file": "minute/train-00002.parquet",
+    "source_symbol": "GOLDBEES",
+    "source_timezone": "UTC (converted to Asia/Kolkata)",
+    "source_max_timestamp_ist": "2026-11-13T15:29:00+05:30",
+    "rows_loaded": 11320,
+    "source_note": "Dataset README says minute history refreshed monthly; GOLDBEES symbol metadata ends 2026-11-13."
+  },
+  "rules": {
+    "previous_day_high_low": "previous completed session from minute OHLC",
+    "short": "after previous-day high is swept, first bearish candle; enter on next candle low break",
+    "long": "after previous-day low is swept, first bullish candle; enter on next candle high break",
+    "stop": "opposite extreme of confirmation candle",
+    "first_target": "nearest confirmed 2-left/2-right intraday pivot known at entry",
+    "partial_exit": "80% at first target; remaining 20% held to EOD or breakeven stop",
+    "daily_limits": "maximum 3 attempts and stop after 2 full stop-losses",
+    "execution": "intraday only; no position carried overnight; short side simulated",
+    "cost_assumption": "0 bps per side, applied to entry and weighted exit notional; approximate all-in sensitivity input, not broker quote",
+    "same_bar_ambiguity": "conservative stop-first if stop and target occur in same 1-minute bar"
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "sessions": 2,
+  "trades": 4,
+  "long_trades": 4,
+  "short_trades": 0,
+  "wins": 0,
+  "losses": 4,
+  "win_rate": 0.0,
+  "gross_win_rate": 0.0,
+  "gross_total_r": -4.0,
+  "avg_gross_r": -1.0,
+  "total_costs_per_share_sum": 0.4510949974060059,
+  "total_cost_drag_r": 6.714385130660009,
+  "net_total_r": -10.714385130660009,
+  "avg_net_r": -2.6785962826650023,
+  "by_side": {
+    "long": {
+      "trades": 4,
+      "gross_total_r": -4.0,
+      "gross_win_rate": 0.0,
+      "net_total_r": -10.714385130660009,
+      "avg_net_r": -2.6785962826650023
+    }
+  },
+  "median_net_r": -2.4236824038578133,
+  "profit_factor": 0.0,
+  "max_daily_drawdown_r": -4.8473648077156275,
+  "avg_trades_per_session": 2.0,
+  "cost_bps_per_side": 5.0,
+  "skipped_no_previous_session": 0,
+  "net_positive_sessions": 0,
+  "net_negative_sessions": 2,
+  "instrument": "GOLDBEES",
+  "exchange": "NSE",
+  "timeframe": "1-minute",
+  "requested_start": "2026-11-12",
+  "requested_end": "2026-12-12",
+  "data_available_through": "2026-11-13",
+  "requested_window_complete": false,
+  "coverage_check": {
+    "calendar_source": "https://huggingface.co/datasets/Pavanksudnc/indian-stock-market-minute-data/resolve/main/calendar.csv",
+    "calendar_coverage_through": "2026-11-13",
+    "expected_sessions_in_known_calendar": 2,
+    "observed_sessions": 2,
+    "missing_sessions_in_known_calendar": [],
+    "expected_last_weekday": "2026-12-11",
+    "calendar_covers_requested_end": false
+  },
+  "data_source": {
+    "source": "https://huggingface.co/datasets/Pavanksudnc/indian-stock-market-minute-data",
+    "source_file": "minute/train-00002.parquet",
+    "source_symbol": "GOLDBEES",
+    "source_timezone": "UTC (converted to Asia/Kolkata)",
+    "source_max_timestamp_ist": "2026-11-13T15:29:00+05:30",
+    "rows_loaded": 4195,
+    "source_note": "Dataset README says minute history refreshed monthly; GOLDBEES symbol metadata ends 2026-11-13."
+  },
+  "rules": {
+    "previous_day_high_low": "previous completed session from minute OHLC",
+    "short": "after previous-day high is swept, first bearish candle; enter on next candle low break",
+    "long": "after previous-day low is swept, first bullish candle; enter on next candle high break",
+    "stop": "opposite extreme of confirmation candle",
+    "first_target": "nearest confirmed 2-left/2-right intraday pivot known at entry",
+    "partial_exit": "80% at first target; remaining 20% held to EOD or breakeven stop",
+    "daily_limits": "maximum 3 attempts and stop after 2 full stop-losses",
+    "execution": "intraday only; no position carried overnight; short side simulated",
+    "cost_assumption": "5 bps per side, applied to entry and weighted exit notional; approximate all-in sensitivity input, not broker quote",
+    "same_bar_ambiguity": "conservative stop-first if stop and target occur in same 1-minute bar"
+  }
+}
