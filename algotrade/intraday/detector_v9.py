@@ -88,17 +88,23 @@ def rejection(bars, sw, atr, kind, upto):
 class Zone:
     kind: str; bottom: float; top: float; avail_idx: int; avail_ts: str
     n_swings: int; swings: list = field(default_factory=list)
-    def state_before(self, bars, idx):
-        state = "virgin"
-        for j in range(self.avail_idx + 1, idx):
+    _touch: int = -1; _break: int = -1; _scanned: bool = False
+    def _scan(self, bars):
+        if self._scanned: return
+        self._scanned = True
+        for j in range(self.avail_idx + 1, len(bars)):
             b = bars[j]
             if self.kind == "high":
-                if b["c"] > self.top: return "broken"
-                if b["h"] >= self.bottom: state = "tested"
+                if b["c"] > self.top: self._break = j; return
+                if self._touch < 0 and b["h"] >= self.bottom: self._touch = j
             else:
-                if b["c"] < self.bottom: return "broken"
-                if b["l"] <= self.top: state = "tested"
-        return state
+                if b["c"] < self.bottom: self._break = j; return
+                if self._touch < 0 and b["l"] <= self.top: self._touch = j
+    def state_before(self, bars, idx):
+        self._scan(bars)
+        if 0 <= self._break < idx: return "broken"
+        if 0 <= self._touch < idx: return "tested"
+        return "virgin"
 
 def build_zones(bars, kind, upto):
     """All zones formed with availability <= upto, per v9 section 3."""
@@ -157,9 +163,15 @@ def detect(symbol, daily, bars):
     """All v9 detections. Returns list of dicts."""
     regimes = daily_regimes(daily)
     daily_dates = [d["date"] for d in daily]
+    import bisect as _bisect
+    _reg_cache = {}
     def regime_for(date):
-        prior = [d for d in daily_dates if d < date]
-        return regimes[prior[-1]] if prior else "sideways"
+        r = _reg_cache.get(date)
+        if r is None:
+            k = _bisect.bisect_left(daily_dates, date)
+            r = regimes[daily_dates[k - 1]] if k else "sideways"
+            _reg_cache[date] = r
+        return r
     sidx = session_index(bars)
     supply, atr = build_zones(bars, "high", len(bars) - 1)
     demand, _ = build_zones(bars, "low", len(bars) - 1)
@@ -207,12 +219,20 @@ def detect(symbol, daily, bars):
         for direction, zones, want_regime, traps in (
                 ("long", supply, "uptrend", trap_long),
                 ("short", demand, "downtrend", trap_short)):
+            a = atr[i - 1]
+            if not a: continue
+            rng = b["h"] - b["l"]
+            if rng < 1.5 * a: continue
+            pos = (b["c"] - b["l"]) / rng if rng else 0
+            if direction == "long" and pos < 2 / 3: continue
+            if direction == "short" and pos > 1 / 3: continue
             for z in zones:
                 if z.avail_idx >= i: continue
+                if direction == "long" and b["c"] < z.top + 0.5 * a: continue
+                if direction == "short" and b["c"] > z.bottom - 0.5 * a: continue
                 age = sidx[b["date"]] - sidx[z.avail_ts[:10]]
                 if age < 2: continue  # Tier 1 minimum
                 if z.state_before(bars, i) != "virgin": continue
-                if not strong_candle(bars, i, atr, direction, z): continue
                 if reg == want_regime:
                     emit(i, direction, "continuation", z, "regime-match")
                     continue

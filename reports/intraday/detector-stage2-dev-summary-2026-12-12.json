@@ -1,0 +1,82 @@
+{
+ "window": [
+  "2022-04-01",
+  "2024-12-31"
+ ],
+ "symbols_run": 550,
+ "symbols_with_dets": 524,
+ "detections": 8646,
+ "overall": {
+  "n": 8646,
+  "prec_intra": 0.2061,
+  "prec_multi": 0.1836,
+  "n_no_outcome": 0,
+  "failure_rate": 0.7381,
+  "median_mfe3_bps": 257
+ },
+ "by_class": {
+  "continuation": {
+   "n": 2553,
+   "prec_intra": 0.2056,
+   "prec_multi": 0.2092,
+   "n_no_outcome": 0,
+   "failure_rate": 0.7693,
+   "median_mfe3_bps": 262
+  },
+  "transition-5A": {
+   "n": 5276,
+   "prec_intra": 0.2142,
+   "prec_multi": 0.1784,
+   "n_no_outcome": 0,
+   "failure_rate": 0.7974,
+   "median_mfe3_bps": 259
+  },
+  "transition-5B": {
+   "n": 817,
+   "prec_intra": 0.1554,
+   "prec_multi": 0.1371,
+   "n_no_outcome": 0,
+   "failure_rate": 0.2583,
+   "median_mfe3_bps": 234
+  }
+ },
+ "by_direction": {
+  "long": {
+   "n": 5637,
+   "prec_intra": 0.2155,
+   "prec_multi": 0.2013,
+   "n_no_outcome": 0,
+   "failure_rate": 0.7036,
+   "median_mfe3_bps": 263
+  },
+  "short": {
+   "n": 3009,
+   "prec_intra": 0.1884,
+   "prec_multi": 0.1502,
+   "n_no_outcome": 0,
+   "failure_rate": 0.8029,
+   "median_mfe3_bps": 247
+  }
+ },
+ "by_tier": {
+  "1": {
+   "n": 6647,
+   "prec_intra": 0.2032,
+   "prec_multi": 0.17,
+   "n_no_outcome": 0,
+   "failure_rate": 0.7355,
+   "median_mfe3_bps": 252
+  },
+  "2": {
+   "n": 1999,
+   "prec_intra": 0.2156,
+   "prec_multi": 0.2286,
+   "n_no_outcome": 0,
+   "failure_rate": 0.7469,
+   "median_mfe3_bps": 274
+  }
+ },
+ "rallies": 23621,
+ "rallies_matched": 701,
+ "recall": 0.0297
+}
