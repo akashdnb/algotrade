@@ -1,0 +1,86 @@
+{
+  "strategy": "daily_bullish_engulfing_body_only",
+  "definition": "previous candle bearish; current candle bullish; current real body engulfs previous real body (inclusive boundaries)",
+  "entry": "next trading session open",
+  "exit": "close after N full trading sessions from entry",
+  "universe": "point-in-time top 300 NSE EQ by trailing 20-session median turnover, monthly; existing ETF exclusions",
+  "period_requested": {
+    "start": "2025-10-16",
+    "end": "2026-12-13"
+  },
+  "period_tested": {
+    "start": "2025-10-16",
+    "end": "2026-10-16"
+  },
+  "capital_per_event": 20000.0,
+  "costs": "repository delivery rate card + 5 bps one-way spread proxy; no market-impact estimate",
+  "corporate_actions": "No action factor feed in checkout. Signal candles and holding windows crossing >0.5% PREV_CLOSE/prior-close discontinuities or >20% open/close vs PREV_CLOSE jumps excluded; this is a conservative data-quality proxy, not full adjustment.",
+  "data": {
+    "sessions_loaded": 512,
+    "rows": 1145296,
+    "rejected_sessions": {},
+    "first_session": "2024-09-20",
+    "last_session": "2026-10-16"
+  },
+  "signal_diagnostics": {
+    "pattern_signals_in_universe": 2940,
+    "pattern_signals_excluded_action_gap": 7
+  },
+  "summary": [
+    {
+      "holding_sessions": 1,
+      "trades": 2886,
+      "win_rate": 0.32813582813582814,
+      "avg_gross_return": -0.002160260326671182,
+      "avg_net_return": -0.006183420633559451,
+      "median_net_return": -0.006275934520621663,
+      "profit_factor": 0.4273814166949781,
+      "best_net_return": 0.10824790327732034,
+      "worst_net_return": -0.11894673073711434
+    },
+    {
+      "holding_sessions": 3,
+      "trades": 2839,
+      "win_rate": 0.3846424797463896,
+      "avg_gross_return": -0.002567935519650863,
+      "avg_net_return": -0.0065897969956547715,
+      "median_net_return": -0.007794212274965247,
+      "profit_factor": 0.5989075421518507,
+      "best_net_return": 0.2595769652343047,
+      "worst_net_return": -0.17870059254798365
+    },
+    {
+      "holding_sessions": 5,
+      "trades": 2806,
+      "win_rate": 0.38132573057733427,
+      "avg_gross_return": -0.003154402892326945,
+      "avg_net_return": -0.007175547528758039,
+      "median_net_return": -0.010409721316322184,
+      "profit_factor": 0.6494894532901607,
+      "best_net_return": 0.26426523439448774,
+      "worst_net_return": -0.20454135493481368
+    },
+    {
+      "holding_sessions": 10,
+      "trades": 2712,
+      "win_rate": 0.400811209439528,
+      "avg_gross_return": -0.004531826652036641,
+      "avg_net_return": -0.008550766897599829,
+      "median_net_return": -0.0127759299002917,
+      "profit_factor": 0.6987078406474733,
+      "best_net_return": 0.34062757564502183,
+      "worst_net_return": -0.27302528574338825
+    },
+    {
+      "holding_sessions": 20,
+      "trades": 2483,
+      "win_rate": 0.40877970197341923,
+      "avg_gross_return": -0.006441698992622735,
+      "avg_net_return": -0.010458548499084707,
+      "median_net_return": -0.01755268824661184,
+      "profit_factor": 0.7435358450626197,
+      "best_net_return": 0.5512347962436327,
+      "worst_net_return": -0.4160604757277589
+    }
+  ]
+}
