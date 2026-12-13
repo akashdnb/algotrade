@@ -119,10 +119,9 @@ def build_trades(panel: pl.DataFrame, universe: dict[date, set[str]]) -> tuple[l
             # Limit order remains active for D+1, D+2 and D+3. A session
             # qualifies when its low reaches or passes the limit price.
             entry = None
-            for candidate in candles[i + 1 : i + 4]:
-                if candidate["_sid"] <= cur["_sid"] or candidate["_sid"] > cur["_sid"] + 3:
-                    break
-                if candidate["_sid"] != cur["_sid"] + (candidate["_sid"] - cur["_sid"]):
+            for offset in (1, 2, 3):
+                candidate = candles[i + offset] if i + offset < len(candles) else None
+                if candidate is None or candidate["_sid"] != cur["_sid"] + offset:
                     continue
                 if candidate["_action_gap"]:
                     continue
