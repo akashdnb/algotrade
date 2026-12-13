@@ -12,7 +12,7 @@
     "start": "2025-10-16",
     "end": "2026-10-16"
   },
-  "capital_per_event": 20000.0,
+  "capital_per_event": 20000,
   "costs": "repository delivery rate card + 5 bps one-way spread proxy; no market-impact estimate",
   "corporate_actions": "No action factor feed in checkout. Signal candles and holding windows crossing >0.5% PREV_CLOSE/prior-close discontinuities or >20% open/close vs PREV_CLOSE jumps excluded; this is a conservative data-quality proxy, not full adjustment.",
   "data": {
@@ -82,5 +82,7 @@
       "best_net_return": 0.5512347962436327,
       "worst_net_return": -0.4160604757277589
     }
-  ]
+  ],
+  "status": "stale_preliminary_results",
+  "note": "This report predates the 15-session declining-channel precondition, full-range engulfing, 3-session limit-entry rule, and previous-candle-low stop-loss. Do not use its performance figures to evaluate the revised strategy; rerun scripts/backtest_bullish_engulfing.py to regenerate report.json and trades.csv."
 }
