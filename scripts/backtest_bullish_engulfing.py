@@ -79,6 +79,38 @@ def point_in_time_universe(panel: pl.DataFrame) -> dict[date, set[str]]:
     return effective
 
 
+
+def has_declining_channel(candles: list[dict], signal_index: int, lookback: int = 15) -> bool:
+    """Require negative linear-regression slopes for highs and lows over
+    the 15 complete sessions immediately before the engulfing signal day.
+    The signal candle itself is excluded to avoid look-ahead.
+    """
+    window = candles[signal_index - lookback : signal_index]
+    if len(window) != lookback:
+        return False
+    if any(window[j]["_sid"] != window[0]["_sid"] + j for j in range(lookback)):
+        return False
+    if any(
+        row["_action_gap"] or row["high"] is None or row["low"] is None
+        for row in window
+    ):
+        return False
+
+    # OLS slope against equally spaced session indices; only its sign matters.
+    x_mean = (lookback - 1) / 2
+    denominator = sum((j - x_mean) ** 2 for j in range(lookback))
+    high_mean = sum(float(row["high"]) for row in window) / lookback
+    low_mean = sum(float(row["low"]) for row in window) / lookback
+    high_slope = sum(
+        (j - x_mean) * (float(row["high"]) - high_mean)
+        for j, row in enumerate(window)
+    ) / denominator
+    low_slope = sum(
+        (j - x_mean) * (float(row["low"]) - low_mean)
+        for j, row in enumerate(window)
+    ) / denominator
+    return high_slope < 0 and low_slope < 0
+
 def build_trades(panel: pl.DataFrame, universe: dict[date, set[str]]) -> tuple[list[dict], dict]:
     rows = panel.sort(["symbol", "date"]).to_dicts()
     by_symbol: dict[str, list[dict]] = defaultdict(list)
@@ -87,13 +119,13 @@ def build_trades(panel: pl.DataFrame, universe: dict[date, set[str]]) -> tuple[l
 
     trades: list[dict] = []
     stats = {
-        "pattern_signals_in_universe": 0,
+        "pattern_signals_in_universe": 0,\n        "signals_rejected_no_declining_channel": 0,
         "pattern_signals_excluded_action_gap": 0,
         "signals_with_entry_within_3_sessions": 0,
         "signals_expired_without_entry": 0,
     }
     for symbol, candles in by_symbol.items():
-        for i in range(1, len(candles) - 3):
+        for i in range(15, len(candles) - 3):
             prev, cur = candles[i - 1], candles[i]
             signal_date = cur["date"]
             if signal_date < START or signal_date > END:
@@ -110,6 +142,9 @@ def build_trades(panel: pl.DataFrame, universe: dict[date, set[str]]) -> tuple[l
                 continue
 
             stats["pattern_signals_in_universe"] += 1
+            if not has_declining_channel(candles, i, lookback=15):
+                stats["signals_rejected_no_declining_channel"] += 1
+                continue
             if prev["_action_gap"] or cur["_action_gap"]:
                 stats["pattern_signals_excluded_action_gap"] += 1
                 continue
@@ -249,14 +284,14 @@ def main() -> None:
         writer.writeheader()
         writer.writerows(trades)
     report = {
-        "strategy": "daily_bullish_engulfing_full_range_limit_entry",
-        "definition": "current candle bullish; current open <= previous low and current close >= previous high (full prior candle range engulfed)",
+        "strategy": "declining_channel_then_daily_bullish_engulfing_full_range_limit_entry",
+        "definition": "15-session declining channel (negative OLS slopes for both highs and lows, excluding signal candle), then bullish candle with current open <= previous low and current close >= previous high",
         "entry": "limit buy at previous candle open, active for three trading sessions after signal; entry if session low <= limit",
         "exit": "stop at previous candle low (gap-through fills at open; intraday touch at stop); otherwise close after N sessions",
         "universe": "point-in-time top 300 NSE EQ by trailing 20-session median turnover, monthly; existing ETF exclusions",
         "period_requested": {"start": str(START), "end": "2026-12-13"},
         "period_tested": {"start": str(START), "end": str(END)},
-        "entry_window_sessions": 3,\n        "stop_loss_rule": "previous candle low; gap-through fills at session open, intraday touch at stop",\n        "intraday_path_assumption": "If stop is touched on entry session, assume entry happened first and stop second; conservative because daily OHLC does not reveal intraday order.",\n        "capital_per_event": CAPITAL_PER_TRADE,
+        "declining_channel": "15 complete sessions immediately before signal; OLS slopes of daily highs and lows must both be negative",\n        "entry_window_sessions": 3,\n        "stop_loss_rule": "previous candle low; gap-through fills at session open, intraday touch at stop",\n        "intraday_path_assumption": "If stop is touched on entry session, assume entry happened first and stop second; conservative because daily OHLC does not reveal intraday order.",\n        "capital_per_event": CAPITAL_PER_TRADE,
         "costs": "repository delivery rate card + 5 bps one-way spread proxy; no market-impact estimate",
         "corporate_actions": "No action factor feed in checkout. Signal candles and holding windows crossing >0.5% PREV_CLOSE/prior-close discontinuities or >20% open/close vs PREV_CLOSE jumps excluded; this is a conservative data-quality proxy, not full adjustment.",
         "data": data_info,
