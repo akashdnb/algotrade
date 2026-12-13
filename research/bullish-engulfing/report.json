@@ -1,8 +1,8 @@
 {
-  "strategy": "daily_bullish_engulfing_body_only",
-  "definition": "previous candle bearish; current candle bullish; current real body engulfs previous real body (inclusive boundaries)",
-  "entry": "next trading session open",
-  "exit": "close after N full trading sessions from entry",
+  "strategy": "declining_channel_then_daily_bullish_engulfing_full_range_limit_entry",
+  "definition": "15-session declining channel (negative OLS slopes for both highs and lows, excluding signal candle), then bullish candle with current open <= previous low and current close >= previous high",
+  "entry": "limit buy at previous candle open, active for three trading sessions after signal; entry if session low <= limit",
+  "exit": "stop at previous candle low (gap-through fills at open; intraday touch at stop); otherwise close after N sessions",
   "universe": "point-in-time top 300 NSE EQ by trailing 20-session median turnover, monthly; existing ETF exclusions",
   "period_requested": {
     "start": "2025-10-16",
@@ -12,7 +12,11 @@
     "start": "2025-10-16",
     "end": "2026-10-16"
   },
-  "capital_per_event": 20000,
+  "declining_channel": "15 complete sessions immediately before signal; OLS slopes of daily highs and lows must both be negative",
+  "entry_window_sessions": 3,
+  "stop_loss_rule": "previous candle low; gap-through fills at session open, intraday touch at stop",
+  "intraday_path_assumption": "If stop is touched on entry session, assume entry happened first and stop second; conservative because daily OHLC does not reveal intraday order.",
+  "capital_per_event": 20000.0,
   "costs": "repository delivery rate card + 5 bps one-way spread proxy; no market-impact estimate",
   "corporate_actions": "No action factor feed in checkout. Signal candles and holding windows crossing >0.5% PREV_CLOSE/prior-close discontinuities or >20% open/close vs PREV_CLOSE jumps excluded; this is a conservative data-quality proxy, not full adjustment.",
   "data": {
@@ -23,66 +27,67 @@
     "last_session": "2026-10-16"
   },
   "signal_diagnostics": {
-    "pattern_signals_in_universe": 2940,
-    "pattern_signals_excluded_action_gap": 7
+    "pattern_signals_in_universe": 357,
+    "signals_rejected_no_declining_channel": 201,
+    "pattern_signals_excluded_action_gap": 5,
+    "signals_with_entry_within_3_sessions": 87,
+    "signals_expired_without_entry": 64
   },
   "summary": [
     {
       "holding_sessions": 1,
-      "trades": 2886,
-      "win_rate": 0.32813582813582814,
-      "avg_gross_return": -0.002160260326671182,
-      "avg_net_return": -0.006183420633559451,
-      "median_net_return": -0.006275934520621663,
-      "profit_factor": 0.4273814166949781,
-      "best_net_return": 0.10824790327732034,
-      "worst_net_return": -0.11894673073711434
+      "trades": 87,
+      "win_rate": 0.27586206896551724,
+      "avg_gross_return": -0.0018214631700732627,
+      "avg_net_return": -0.005822205913512504,
+      "median_net_return": -0.00723700113620205,
+      "profit_factor": 0.33671573292334184,
+      "best_net_return": 0.0470347741109307,
+      "worst_net_return": -0.04438942233445767
     },
     {
       "holding_sessions": 3,
-      "trades": 2839,
-      "win_rate": 0.3846424797463896,
-      "avg_gross_return": -0.002567935519650863,
-      "avg_net_return": -0.0065897969956547715,
-      "median_net_return": -0.007794212274965247,
-      "profit_factor": 0.5989075421518507,
-      "best_net_return": 0.2595769652343047,
-      "worst_net_return": -0.17870059254798365
+      "trades": 86,
+      "win_rate": 0.20930232558139536,
+      "avg_gross_return": -0.0016839724982644078,
+      "avg_net_return": -0.005684631226731128,
+      "median_net_return": -0.012448298470208334,
+      "profit_factor": 0.5389124921950288,
+      "best_net_return": 0.0669529851751074,
+      "worst_net_return": -0.053665323434231055
     },
     {
       "holding_sessions": 5,
-      "trades": 2806,
-      "win_rate": 0.38132573057733427,
-      "avg_gross_return": -0.003154402892326945,
-      "avg_net_return": -0.007175547528758039,
-      "median_net_return": -0.010409721316322184,
-      "profit_factor": 0.6494894532901607,
-      "best_net_return": 0.26426523439448774,
-      "worst_net_return": -0.20454135493481368
+      "trades": 84,
+      "win_rate": 0.20238095238095238,
+      "avg_gross_return": -0.00263880646894895,
+      "avg_net_return": -0.00663783393522316,
+      "median_net_return": -0.013297699278557801,
+      "profit_factor": 0.4826459115505581,
+      "best_net_return": 0.11161015545610942,
+      "worst_net_return": -0.053665323434231055
     },
     {
       "holding_sessions": 10,
-      "trades": 2712,
-      "win_rate": 0.400811209439528,
-      "avg_gross_return": -0.004531826652036641,
-      "avg_net_return": -0.008550766897599829,
-      "median_net_return": -0.0127759299002917,
-      "profit_factor": 0.6987078406474733,
-      "best_net_return": 0.34062757564502183,
-      "worst_net_return": -0.27302528574338825
+      "trades": 81,
+      "win_rate": 0.12345679012345678,
+      "avg_gross_return": -0.007137235670022517,
+      "avg_net_return": -0.01112955169278229,
+      "median_net_return": -0.014632524372484882,
+      "profit_factor": 0.2751554654444951,
+      "best_net_return": 0.08036201776336335,
+      "worst_net_return": -0.053665323434231055
     },
     {
       "holding_sessions": 20,
-      "trades": 2483,
-      "win_rate": 0.40877970197341923,
-      "avg_gross_return": -0.006441698992622735,
-      "avg_net_return": -0.010458548499084707,
-      "median_net_return": -0.01755268824661184,
-      "profit_factor": 0.7435358450626197,
-      "best_net_return": 0.5512347962436327,
-      "worst_net_return": -0.4160604757277589
+      "trades": 78,
+      "win_rate": 0.07692307692307693,
+      "avg_gross_return": -0.009173938249302075,
+      "avg_net_return": -0.013163305240518968,
+      "median_net_return": -0.01520503587571177,
+      "profit_factor": 0.2185093085756328,
+      "best_net_return": 0.09787877511262653,
+      "worst_net_return": -0.053665323434231055
     }
-  ],
-  "status": "stale_preliminary_results",
-  "note": "This report predates the 15-session declining-channel precondition, full-range engulfing, 3-session limit-entry rule, and previous-candle-low stop-loss. Do not use its performance figures to evaluate the revised strategy; rerun scripts/backtest_bullish_engulfing.py to regenerate report.json and trades.csv."
+  ]
 }

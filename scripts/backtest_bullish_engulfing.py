@@ -119,7 +119,8 @@ def build_trades(panel: pl.DataFrame, universe: dict[date, set[str]]) -> tuple[l
 
     trades: list[dict] = []
     stats = {
-        "pattern_signals_in_universe": 0,\n        "signals_rejected_no_declining_channel": 0,
+        "pattern_signals_in_universe": 0,
+        "signals_rejected_no_declining_channel": 0,
         "pattern_signals_excluded_action_gap": 0,
         "signals_with_entry_within_3_sessions": 0,
         "signals_expired_without_entry": 0,
@@ -291,7 +292,11 @@ def main() -> None:
         "universe": "point-in-time top 300 NSE EQ by trailing 20-session median turnover, monthly; existing ETF exclusions",
         "period_requested": {"start": str(START), "end": "2026-12-13"},
         "period_tested": {"start": str(START), "end": str(END)},
-        "declining_channel": "15 complete sessions immediately before signal; OLS slopes of daily highs and lows must both be negative",\n        "entry_window_sessions": 3,\n        "stop_loss_rule": "previous candle low; gap-through fills at session open, intraday touch at stop",\n        "intraday_path_assumption": "If stop is touched on entry session, assume entry happened first and stop second; conservative because daily OHLC does not reveal intraday order.",\n        "capital_per_event": CAPITAL_PER_TRADE,
+        "declining_channel": "15 complete sessions immediately before signal; OLS slopes of daily highs and lows must both be negative",
+        "entry_window_sessions": 3,
+        "stop_loss_rule": "previous candle low; gap-through fills at session open, intraday touch at stop",
+        "intraday_path_assumption": "If stop is touched on entry session, assume entry happened first and stop second; conservative because daily OHLC does not reveal intraday order.",
+        "capital_per_event": CAPITAL_PER_TRADE,
         "costs": "repository delivery rate card + 5 bps one-way spread proxy; no market-impact estimate",
         "corporate_actions": "No action factor feed in checkout. Signal candles and holding windows crossing >0.5% PREV_CLOSE/prior-close discontinuities or >20% open/close vs PREV_CLOSE jumps excluded; this is a conservative data-quality proxy, not full adjustment.",
         "data": data_info,

@@ -202,7 +202,21 @@ The script writes:
 - `research/bullish-engulfing/report.json`
 - `research/bullish-engulfing/trades.csv`
 
-**Execution status at the time of this document:** The refined script and its intended rules were inspected in the branch, but a successful fresh run of that refined version has not been verified in the current work session. The old report remains stale. Do not infer refined-strategy performance from the historical baseline table above.
+**Execution status (updated 2026-12-14):** The refined script was successfully compiled and run in a fresh GitHub-hosted worker after fixing malformed literal newline escapes in the script. The run regenerated the report and trade CSV. The run used the archived 512-session dataset ending 2026-10-16. The refined results are now recorded in `report.json` and summarized below. This supersedes the earlier statement that the refined run was pending.
+
+### 9.1 Refined strategy run results
+
+| Holding horizon | Trades | Win rate | Average gross return | Average net return | Profit factor |
+|---:|---:|---:|---:|---:|---:|
+| 1 session | 87 | 27.6% | -0.18% | -0.58% | 0.34 |
+| 3 sessions | 86 | 20.9% | -0.17% | -0.57% | 0.54 |
+| 5 sessions | 84 | 20.2% | -0.26% | -0.66% | 0.48 |
+| 10 sessions | 81 | 12.3% | -0.71% | -1.11% | 0.28 |
+| 20 sessions | 78 | 7.7% | -0.92% | -1.32% | 0.22 |
+
+Signal funnel: 357 full-range engulfing patterns found in the Top 300 universe; 201 rejected for no qualifying 15-session declining channel; 5 excluded for action-gap flags; 151 remained for entry evaluation; 87 triggered the limit within three sessions and 64 expired without entry. The generated trade CSV contains 87 rows.
+
+The refined sample is small relative to the baseline. All five horizons show negative average gross and net returns and profit factors below 1 in this sample. The win rate declines as the holding horizon lengthens. This is a negative preliminary result for this exact parameterization, not proof that all variants of the concept fail. It remains subject to the execution, corporate-action, universe, and sample limitations documented elsewhere.
 
 ## 10. Evaluation methodology and interpretation
 
